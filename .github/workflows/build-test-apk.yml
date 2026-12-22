@@ -63,4 +63,3 @@ jobs:
         with:
           name: abqari-test-signed-apk
           path: ${{ runner.temp }}/abqari-test-signed.apk
-          
