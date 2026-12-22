@@ -1,0 +1,75 @@
+name: Build Test APK (No Keystore)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Clean stale caches
+        run: rm -rf .expo android node_modules/.cache
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Verify Expo audio & asset modules
+        run: npx expo install expo-av expo-asset expo-file-system -- --no-audit --no-fund || true
+
+      - name: Generate Android project
+        run: npx expo prebuild --platform android --non-interactive --clean
+
+      - name: Build Release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Sign APK with temporary keystore (for phone testing only)
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
+          BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$BUILD_TOOLS" ]; then
+            echo "Build-tools not found under $SDK_ROOT"
+            exit 1
+          fi
+
+          APK_IN="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$APK_IN" ]; then
+            APK_IN="android/app/build/outputs/apk/release/app-release.apk"
+          fi
+
+          KS="$RUNNER_TEMP/test-debug.keystore"
+          keytool -genkeypair -v -keystore "$KS" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$APK_IN" "$RUNNER_TEMP/aligned.apk"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KS" \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out "$RUNNER_TEMP/abqari-test-signed.apk" \
+            "$RUNNER_TEMP/aligned.apk"
+
+      - name: Upload Test APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: abqari-test-signed-apk
+          path: ${{ runner.temp }}/abqari-test-signed.apk
