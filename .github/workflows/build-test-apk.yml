@@ -36,6 +36,23 @@ jobs:
       - name: Generate Android project
         run: npx expo prebuild --platform android --non-interactive --clean
 
+      - name: Fix Compose/Kotlin compatibility in Expo modules
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = "node_modules/expo-modules-core/android/build.gradle";
+            if (fs.existsSync(path)) {
+              let content = fs.readFileSync(path, "utf8");
+              if (!content.includes("suppressKotlinVersionCompatibilityCheck")) {
+                content = content.replace(
+                  /composeOptions\s*\{/,
+                  "composeOptions {\n    suppressKotlinVersionCompatibilityCheck = true"
+                );
+                fs.writeFileSync(path, content, "utf8");
+              }
+            }
+          '
+
       - name: Build Release APK
         working-directory: android
         run: |
