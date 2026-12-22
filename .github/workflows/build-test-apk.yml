@@ -25,7 +25,7 @@ jobs:
           java-version: 17
 
       - name: Clean stale caches
-        run: rm -rf .expo android node_modules/.cache
+        run: rm -rf .expo android node_modules/.cache package-lock.json
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
@@ -33,33 +33,18 @@ jobs:
       - name: Generate Android project
         run: npx expo prebuild --platform android --non-interactive --clean
 
-      - name: Configure Gradle properties
-        run: |
-          mkdir -p android
-          cat << 'EOF' >> android/gradle.properties
-          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g
-          android.suppressUnsupportedCompileSdk=35
-          EOF
-
       - name: Build Release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon
 
       - name: Sign APK with temporary keystore (for phone testing only)
         run: |
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
           BUILD_TOOLS=$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
-          if [ -z "$BUILD_TOOLS" ]; then
-            echo "Build-tools not found under $SDK_ROOT"
-            exit 1
-          fi
-
           APK_IN="android/app/build/outputs/apk/release/app-release-unsigned.apk"
-          if [ ! -f "$APK_IN" ]; then
-            APK_IN="android/app/build/outputs/apk/release/app-release.apk"
-          fi
+          [ -f "$APK_IN" ] || APK_IN="android/app/build/outputs/apk/release/app-release.apk"
 
           KS="$RUNNER_TEMP/test-debug.keystore"
           keytool -genkeypair -v -keystore "$KS" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
@@ -78,3 +63,4 @@ jobs:
         with:
           name: abqari-test-signed-apk
           path: ${{ runner.temp }}/abqari-test-signed.apk
+          
