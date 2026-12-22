@@ -30,34 +30,22 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
-      - name: Verify Expo audio & asset modules
-        run: npx expo install expo-av expo-asset expo-file-system -- --no-audit --no-fund || true
-
       - name: Generate Android project
         run: npx expo prebuild --platform android --non-interactive --clean
 
-      - name: Fix Compose/Kotlin compatibility in Expo modules
+      - name: Configure Gradle properties
         run: |
-          node -e '
-            const fs = require("fs");
-            const path = "node_modules/expo-modules-core/android/build.gradle";
-            if (fs.existsSync(path)) {
-              let content = fs.readFileSync(path, "utf8");
-              if (!content.includes("suppressKotlinVersionCompatibilityCheck")) {
-                content = content.replace(
-                  /composeOptions\s*\{/,
-                  "composeOptions {\n    suppressKotlinVersionCompatibilityCheck = true"
-                );
-                fs.writeFileSync(path, content, "utf8");
-              }
-            }
-          '
+          mkdir -p android
+          cat << 'EOF' >> android/gradle.properties
+          org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g
+          android.suppressUnsupportedCompileSdk=35
+          EOF
 
       - name: Build Release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Sign APK with temporary keystore (for phone testing only)
         run: |
