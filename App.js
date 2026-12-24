@@ -5,12 +5,13 @@ import {
   Text,
   TouchableOpacity,
   ScrollView,
-  TextInput,
   StyleSheet,
   Dimensions,
   I18nManager,
   Animated,
   StatusBar,
+  Modal,
+  Vibration,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -19,15 +20,18 @@ try {
 } catch (e) {}
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const STORAGE_KEY = '@abqari_progress_v2';
+const STORAGE_KEY = '@abqari_progress_v4';
+const QUESTIONS_PER_STAGE = 25;
+const INITIAL_TIMER_SECONDS = 60;
+const BONUS_TIMER_SECONDS = 30;
+const PENALTY_POINTS = 5;
 
-// 150 سؤالاً حرفياً من abqari_filtered_questions-v3.docx موزعة على 6 مراحل (25 سؤالاً لكل مرحلة)
 const RAW_150_QUESTIONS = [
   // المرحلة 1: مبتدئ (1 - 25)
   { q: 'ما عاصمة المملكة المغربية؟', a: 'الرباط', note: 'ثقافة عامة' },
   { q: 'ما اللغة الرسمية الثانية في المغرب إلى جانب العربية؟', a: 'الأمازيغية', note: 'ثقافة عامة' },
   { q: 'ما اسم المحيط الذي يقع غرب المغرب؟', a: 'المحيط الأطلسي', note: 'جغرافيا' },
-  { q: 'كم عدد أيام السنة العادية؟', a: '365 يوماً', note: 'ثقافة عامة' },
+  { q: 'كم عدد أيام السنة العادية؟', a: '365 يوما', note: 'ثقافة عامة' },
   { q: 'ما أكبر كوكب في المجموعة الشمسية؟', a: 'المشتري', note: 'علوم' },
   { q: 'ما الكوكب المعروف بالكوكب الأحمر؟', a: 'المريخ', note: 'علوم' },
   { q: 'ما اسم أقرب نجم إلى الأرض؟', a: 'الشمس', note: 'علوم' },
@@ -36,7 +40,7 @@ const RAW_150_QUESTIONS = [
   { q: 'ما عاصمة مصر؟', a: 'القاهرة', note: 'جغرافيا' },
   { q: 'ما عاصمة أستراليا؟', a: 'كانبيرا', note: 'جغرافيا' },
   { q: 'ما عاصمة البرتغال؟', a: 'لشبونة', note: 'جغرافيا' },
-  { q: 'ما عاصمة الأردن؟', a: 'عمّان', note: 'جغرافيا' },
+  { q: 'ما عاصمة الأردن؟', a: 'عمان', note: 'جغرافيا' },
   { q: 'ما عاصمة اليابان؟', a: 'طوكيو', note: 'جغرافيا' },
   { q: 'ما عاصمة إيطاليا؟', a: 'روما', note: 'جغرافيا' },
   { q: 'ما عاصمة كندا؟', a: 'أوتاوا', note: 'جغرافيا' },
@@ -52,21 +56,21 @@ const RAW_150_QUESTIONS = [
 
   // المرحلة 2: مستكشف (26 - 50)
   { q: 'كم عدد عظام الإنسان البالغ تقريباً؟', a: '206', note: 'علوم' },
-  { q: 'ما اسم أصغر عظمة في جسم الإنسان؟', a: 'عظمة الركاب في الأذن الوسطى', note: 'علوم' },
+  { q: 'ما اسم أصغر عظمة في جسم الإنسان؟', a: 'الركاب', note: 'علوم' },
   { q: 'ما الغاز الذي تمتصه النباتات أثناء البناء الضوئي؟', a: 'ثاني أكسيد الكربون', note: 'علوم' },
   { q: 'ما اسم العملية التي يتحول فيها الماء السائل إلى بخار؟', a: 'التبخر', note: 'علوم' },
-  { q: 'ما اسم الجهاز الذي يقيس درجة الحرارة؟', a: 'مقياس الحرارة (الترمومتر)', note: 'علوم' },
+  { q: 'ما اسم الجهاز الذي يقيس درجة الحرارة؟', a: 'الترمومتر', note: 'علوم' },
   { q: 'ما اسم العلم الذي يدرس الزلازل؟', a: 'علم الزلازل', note: 'علوم' },
-  { q: 'ما اسم أطول نهر في المغرب؟', a: 'نهر أم الربيع', note: 'من أطول الأنهار المغربية، وتختلف الإجابة حسب معيار القياس.' },
-  { q: 'ما اسم المضيق الذي يفصل المغرب عن إسبانيا؟', a: 'مضيق جبل طارق', note: 'يصل المحيط الأطلسي بالبحر المتوسط.' },
+  { q: 'ما اسم أطول نهر في المغرب؟', a: 'أم الربيع', note: 'جغرافيا' },
+  { q: 'ما اسم المضيق الذي يفصل المغرب عن إسبانيا؟', a: 'جبل طارق', note: 'جغرافيا' },
   { q: 'من هو القائد القرطاجي الذي عبر جبال الألب بالفيلة؟', a: 'حنبعل', note: 'تاريخ' },
   { q: 'ما اسم أول دولة استخدمت الورق النقدي على نطاق واسع تاريخياً؟', a: 'الصين', note: 'تاريخ' },
-  { q: 'من هو مؤلف كتاب «الأمير»؟', a: 'نيكولو مكيافيلي', note: 'تاريخ' },
+  { q: 'من هو مؤلف كتاب «الأمير»؟', a: 'مكيافيلي', note: 'تاريخ' },
   { q: 'ما اسم المدينة التي دمرها بركان فيزوف سنة 79م؟', a: 'بومبي', note: 'تاريخ' },
-  { q: 'من هو العالم الذي وضع قوانين الحركة الثلاثة؟', a: 'إسحاق نيوتن', note: 'علوم' },
-  { q: 'ما اسم المعاهدة التي أنهت الحرب العالمية الأولى رسمياً مع ألمانيا؟', a: 'معاهدة فرساي', note: 'تاريخ' },
-  { q: 'من هو مؤسس علم الجبر الذي اشتق منه اسمه؟', a: 'محمد بن موسى الخوارزمي', note: 'تاريخ العلوم' },
-  { q: 'ما اسم الكتابة التي تستخدم نقاطاً بارزة لمساعدة المكفوفين على القراءة؟', a: 'طريقة برايل', note: 'ثقافة عامة' },
+  { q: 'من هو العالم الذي وضع قوانين الحركة الثلاثة؟', a: 'نيوتن', note: 'علوم' },
+  { q: 'ما اسم المعاهدة التي أنهت الحرب العالمية الأولى رسمياً مع ألمانيا؟', a: 'فرساي', note: 'تاريخ' },
+  { q: 'من هو مؤسس علم الجبر الذي اشتق منه اسمه؟', a: 'الخوارزمي', note: 'تاريخ العلوم' },
+  { q: 'ما اسم الكتابة التي تستخدم نقاطاً بارزة لمساعدة المكفوفين على القراءة؟', a: 'برايل', note: 'ثقافة عامة' },
   { q: 'ما اسم اللغة التي تعتمد على حركات اليدين وتعبيرات الوجه للتواصل؟', a: 'لغة الإشارة', note: 'ثقافة عامة' },
   { q: 'ما اسم الفن الذي يجمع بين التمثيل والغناء والرقص على المسرح؟', a: 'المسرح الموسيقي', note: 'فنون' },
   { q: 'ما اسم الشخص الذي يكتب السيناريو للأفلام؟', a: 'كاتب السيناريو', note: 'فنون' },
@@ -82,8 +86,8 @@ const RAW_150_QUESTIONS = [
   { q: 'شنو هو اللي عندو أوراق وماشي شجرة؟', a: 'الكتاب', note: 'حجاية مغربية' },
   { q: 'شنو هو اللي كيسمع بلا ودنين وكيجاوب بلا لسان؟', a: 'الصدى', note: 'حجاية مغربية' },
   { q: 'شنو هو اللي كيدور وما كيتحركش من بلاصتو؟', a: 'عقرب الساعة', note: 'حجاية مغربية' },
-  { q: 'شنو هو اللي عندو مفاتيح وما كيفتح حتى باب؟', a: 'البيانو (أو لوحة المفاتيح)', note: 'حجاية مغربية' },
-  { q: 'شنو هو اللي كيمشي بلا رجلين وكيبكي بلا عينين؟', a: 'السحاب', note: 'يمشي في السماء وينزل المطر.' },
+  { q: 'شنو هو اللي عندو مفاتيح وما كيفتح حتى باب؟', a: 'البيانو', note: 'حجاية مغربية' },
+  { q: 'شنو هو اللي كيمشي بلا رجلين وكيبكي بلا عينين؟', a: 'السحاب', note: 'حجاية مغربية' },
   { q: 'شنو هو اللي كيزيد وينقص وما كيتحركش من بلاصتو؟', a: 'العمر', note: 'حجاية مغربية' },
   { q: 'شنو هو اللي كيبان فالليل وما كيبانش فالنهار، وكيضوي بلا نار؟', a: 'النجوم', note: 'حجاية مغربية' },
   { q: 'شنو هو اللي كيتزاد فالماء وما كيغرقش؟', a: 'الثلج', note: 'حجاية مغربية' },
@@ -101,89 +105,89 @@ const RAW_150_QUESTIONS = [
   { q: 'ما الشيء الذي له أربع أرجل ولا يمشي؟', a: 'الطاولة', note: 'لغز كلامي' },
   { q: 'أنا شيء كلما اقتربت مني ابتعدت عنك، فمن أنا؟', a: 'الأفق', note: 'لغز كلامي' },
   { q: 'كم زاوية قائمة في المستطيل؟', a: '4', note: 'تركيز' },
-  { q: 'أي عدد أكبر: 0.7 أم 0.65؟', a: '0.7', note: 'لأن 0.70 أكبر من 0.65.' },
-  { q: 'في كلمة «مدرسة»، ما الحرف الذي يتكرر؟', a: 'لا يوجد حرف متكرر', note: 'تركيز' },
+  { q: 'أي عدد أكبر: 0.7 أم 0.65؟', a: '0.7', note: 'تركيز' },
+  { q: 'في كلمة «مدرسة»، ما الحرف الذي يتكرر؟', a: 'لا يوجد', note: 'تركيز' },
 
   // المرحلة 4: خبير (76 - 100)
-  { q: 'كم عدد الحروف في العبارة «المغرب جميل» دون احتساب المسافة؟', a: '10', note: 'المغرب 6، جميل 4.' },
-  { q: 'كم مرة يظهر الرقم 2 في الأعداد من 1 إلى 20؟', a: '3 مرات', note: 'في 2 و12 و20.' },
-  { q: 'كم مرة يظهر الرقم 1 عند كتابة الأعداد من 1 إلى 20؟', a: '12 مرة', note: '1، 10، 11 (مرتان)، 12، 13، 14، 15، 16، 17، 18، 19.' },
-  { q: 'أي كلمة مختلفة: تفاح، موز، جزر، عنب؟', a: 'جزر', note: 'لأنه خضر وليس فاكهة في التصنيف المعتاد.' },
-  { q: 'أي عدد لا ينتمي للمجموعة: 3، 6، 9، 11، 12؟', a: '11', note: 'باقي الأعداد من مضاعفات 3.' },
+  { q: 'ما عدد الحروف في العبارة «المغرب جميل» دون المسافة؟', a: '10', note: 'تركيز' },
+  { q: 'كم مرة يظهر الرقم 2 في الأعداد من 1 إلى 20؟', a: '3', note: 'تركيز' },
+  { q: 'كم مرة يظهر الرقم 1 عند كتابة الأعداد من 1 إلى 20؟', a: '12', note: 'تركيز' },
+  { q: 'أي كلمة مختلفة: تفاح، موز، جزر، عنب؟', a: 'جزر', note: 'تصنيف' },
+  { q: 'أي عدد لا ينتمي للمجموعة: 3، 6، 9، 11، 12؟', a: '11', note: 'تركيز' },
   { q: 'أي كلمة يمكن قراءتها من اليمين واليسار بالشكل نفسه: باب، قلم، كتاب؟', a: 'باب', note: 'تركيز' },
-  { q: 'إذا عكسنا ترتيب الحروف في كلمة «باب»، ماذا تصبح؟', a: 'باب', note: 'الكلمة متناظرة.' },
+  { q: 'إذا عكسنا ترتيب الحروف في كلمة «باب»، ماذا تصبح؟', a: 'باب', note: 'تركيز' },
   { q: 'إذا كان A=1 وB=2 وC=3، فما معنى الرمز 3-1-20؟', a: 'CAT', note: 'شفرة سرية' },
-  { q: 'إذا كان A=1 وB=2 وC=3، فما قيمة الرمز CAB؟', a: '312', note: 'C=3 وA=1 وB=2.' },
-  { q: 'حوّل الأرقام إلى حروف حسب A=1 وB=2...: 13-1-16.', a: 'MAP', note: 'M=13، A=1، P=16.' },
-  { q: 'باستعمال A=1 إلى Z=26، فك الرمز 2-5-14.', a: 'BEN', note: 'B=2، E=5، N=14.' },
+  { q: 'إذا كان A=1 وB=2 وC=3، فما قيمة الرمز CAB؟', a: '312', note: 'شفرة سرية' },
+  { q: 'حوّل الأرقام إلى حروف حسب A=1 وB=2...: 13-1-16.', a: 'MAP', note: 'شفرة سرية' },
+  { q: 'باستعمال A=1 إلى Z=26، فك الرمز 2-5-14.', a: 'BEN', note: 'شفرة سرية' },
   { q: 'إذا كان كل حرف يتقدم حرفاً واحداً في الأبجدية اللاتينية، تصبح CAT هي DBU. ما تشفير DOG؟', a: 'EPH', note: 'شفرة سرية' },
-  { q: 'شفرة: 1=أ، 2=ب، 3=ت، 4=ث. ما الحروف التي تمثلها 3-1-4؟', a: 'ت أ ث', note: 'شفرة سرية' },
+  { q: 'شفرة: 1=أ، 2=ب، 3=ت، 4=ث. ما الحروف التي تمثلها 3-1-4؟', a: 'تأث', note: 'شفرة سرية' },
   { q: 'إذا كانت كل إشارة تمثل رقماً: ●=1، ▲=2، ■=3، فما قيمة ▲●■؟', a: '213', note: 'شفرة سرية' },
-  { q: 'رجل خرج تحت المطر بلا مظلة ولا قبعة، ولم تبتل شعرة من رأسه. لماذا؟', a: 'لأنه أصلع', note: 'منطق' },
-  { q: 'عندك 5 شموع مشتعلة وأطفأت اثنتين. كم شمعة بقيت موجودة؟', a: '5 شموع', note: 'اثنتان مطفأتان وثلاث ما زالت مشتعلة.' },
+  { q: 'رجل خرج تحت المطر بلا مظلة ولا قبعة، ولم تبتل شعرة من رأسه. لماذا؟', a: 'أصلع', note: 'منطق' },
+  { q: 'عندك 5 شموع مشتعلة وأطفأت اثنتين. كم شمعة بقيت موجودة؟', a: '5', note: 'منطق' },
   { q: 'في سباق، كان أحمد قبل يوسف، ويوسف قبل كريم، وكريم قبل سعيد. من الأول؟', a: 'أحمد', note: 'منطق' },
-  { q: 'في سباق، تجاوزتَ المتسابق الذي في المركز الثاني. في أي مركز أصبحت؟', a: 'الثاني', note: 'لأنك أخذت مكان المتسابق الذي كان في المركز الثاني.' },
-  { q: 'عندك 3 تفاحات وخديتي منهم جوج. شحال عندك؟', a: 'جوج', note: 'لأنك أخذت تفاحتين.' },
+  { q: 'في سباق، تجاوزتَ المتسابق الذي في المركز الثاني. في أي مركز أصبحت؟', a: 'الثاني', note: 'منطق' },
+  { q: 'عندك 3 تفاحات وخديتي منهم جوج. شحال عندك؟', a: 'جوج', note: 'منطق' },
   { q: 'كنبان فالليل، كنختافي فالنهار، وكنضوي بلا ما نحرق. شكون أنا؟', a: 'القمر', note: 'شكون أنا' },
-  { q: 'نكون أبيض في الحقل، أصفر في السوق، وبني في الكأس. شكون أنا؟', a: 'القهوة', note: 'من حبوب القهوة إلى التحميص ثم المشروب؛ الصياغة مجازية.' },
-  { q: 'كمّل المثل المغربي: اللي دار راسو فالنخالة...', a: 'ينقبو الدجاج', note: 'مثل مغربي أصيل.' },
-  { q: 'كمّل المثل المغربي: اللي فاتك بليلة...', a: 'فاتك بحيلة', note: 'مثل مغربي أصيل.' },
-  { q: 'كمّل المثل العربي: لكل جواد...', a: 'كبوة', note: 'مثل عربي فصيح.' },
-  { q: 'كمّل المثل العربي: درهم وقاية...', a: 'خير من قنطار علاج', note: 'مثل عربي فصيح.' },
+  { q: 'نكون أبيض في الحقل، أصفر في السوق، وبني في الكأس. شكون أنا؟', a: 'القهوة', note: 'شكون أنا' },
+  { q: 'كمّل المثل المغربي: اللي دار راسو فالنخالة...', a: 'ينقبو الدجاج', note: 'مثل مغربي' },
+  { q: 'كمّل المثل المغربي: اللي فاتك بليلة...', a: 'فاتك بحيلة', note: 'مثل مغربي' },
+  { q: 'كمّل المثل العربي: لكل جواد...', a: 'كبوة', note: 'مثل عربي' },
+  { q: 'كمّل المثل العربي: درهم وقاية...', a: 'خير من قنطار علاج', note: 'مثل عربي' },
 
   // المرحلة 5: أسطورة (101 - 125)
-  { q: 'كمّل المثل المغربي: اللي ما عندو قديم...', a: 'ما عندو جديد', note: 'مثل مغربي أصيل.' },
-  { q: 'كمّل المثل المغربي: اللي بغا الزين...', a: 'يصبر للعذاب', note: 'مثل مغربي أصيل.' },
-  { q: 'كمّل المثل المغربي: اللي حفر شي حفرة...', a: 'يطيح فيها', note: 'مثل مغربي أصيل.' },
-  { q: 'كمّل المثل المغربي: اللي بغا العسل...', a: 'يصبر لقريص النحل', note: 'مثل مغربي أصيل.' },
-  { q: 'كمّل المثل العربي: رب أخ لك...', a: 'لم تلده أمك', note: 'مثل عربي فصيح.' },
-  { q: 'أم عمرها 40 سنة وابنها 10 سنوات. بعد كم سنة يصبح عمر الأم ضعف عمر الابن؟', a: 'بعد 20 سنة', note: '60 و30.' },
-  { q: 'إذا كان 3 قطط تصطاد 3 فئران في 3 دقائق، فكم تحتاج 100 قطة لاصطياد 100 فأر بالمعدل نفسه؟', a: '3 دقائق', note: 'منطق' },
-  { q: 'وجد المحقق آثار أقدام مبللة تقود إلى الباب، لكن لا توجد آثار عائدة. ما الاحتمال الأقرب؟', a: 'الشخص خرج من المكان', note: 'لغز استنتاجي بسيط، وليس دليلاً قاطعاً.' },
+  { q: 'كمّل المثل المغربي: اللي ما عندو قديم...', a: 'ما عندو جديد', note: 'مثل مغربي' },
+  { q: 'كمّل المثل المغربي: اللي بغا الزين...', a: 'يصبر للعذاب', note: 'مثل مغربي' },
+  { q: 'كمّل المثل المغربي: اللي حفر شي حفرة...', a: 'يطيح فيها', note: 'مثل مغربي' },
+  { q: 'كمّل المثل المغربي: اللي بغا العسل...', a: 'يصبر لقريص النحل', note: 'مثل مغربي' },
+  { q: 'كمّل المثل العربي: رب أخ لك...', a: 'لم تلده أمك', note: 'مثل عربي' },
+  { q: 'أم عمرها 40 سنة وابنها 10 سنوات. بعد كم سنة يصبح عمر الأم ضعف عمر الابن؟', a: '20', note: 'منطق' },
+  { q: 'إذا كان 3 قطط تصطاد 3 فئران في 3 دقائق، فكم تحتاج 100 قطة لاصطياد 100 فأر بالمعدل نفسه؟', a: '3', note: 'منطق' },
+  { q: 'وجد المحقق آثار أقدام مبللة تقود إلى الباب، لكن لا توجد آثار عائدة. ما الاحتمال الأقرب؟', a: 'خرج من المكان', note: 'استنتاج' },
   { q: 'دخلت غرفة فيها مصباح مطفأ وبجانبك مفتاح واحد. ماذا تفعل أولاً لتضيء الغرفة؟', a: 'أضغط المفتاح', note: 'متاهة عقلية' },
-  { q: 'أب وابنه تعرضا لحادث. نُقل الابن إلى المستشفى وقال الجرّاح: «هذا ابني». كيف ذلك؟', a: 'الجرّاحة هي أمه', note: 'المحقق الذكي' },
-  { q: 'أمامك كوب ماء نصفه ممتلئ. كيف تجعله يبدو ممتلئاً تماماً دون إضافة ماء أو تغيير الكوب؟', a: 'تملأ النصف الفارغ بالهواء', note: 'المحقق الذكي' },
-  { q: 'لدى مريم 4 بنات، ولكل بنت أخ واحد. كم عدد أبناء مريم؟', a: '5', note: 'أربع بنات وأخ واحد مشترك بينهن.' },
-  { q: 'دخل شخص إلى مطعم وطلب كأس ماء. وجّه النادل إليه مسدساً، فقال الشخص شكراً وغادر. لماذا؟', a: 'كان مصاباً بالفواق، فأفزعه النادل فتوقف', note: 'المحقق الذكي' },
-  { q: 'إذا كان ثمن سلعة 240 درهماً وخُفّض بنسبة 25%، فما ثمنها الجديد؟', a: '180 درهماً', note: 'تطبيق حسابي — التخفيض 60 درهماً.' },
-  { q: 'إذا كان ثمن 2 كغ من التفاح 18 درهماً، فكم ثمن 5 كغ بالسعر نفسه؟', a: '45 درهماً', note: 'تناسب طردي — ثمن الكيلو 9 دراهم.' },
-  { q: 'إذا قطعت سيارة 150 كلم في 3 ساعات بسرعة ثابتة، فما سرعتها؟', a: '50 كلم/ساعة', note: 'مسألة فيزيائية حسابية.' },
-  { q: 'إذا كان الرمز 🔑 يعني + و⭐ يعني ×، احسب: 3 ⭐ 4 🔑 2 مع أسبقية الضرب.', a: '14', note: 'شفرة سرية — 3 × 4 + 2 = 14.' },
-  { q: 'احسب: (120 ÷ 5) + (7 × 3).', a: '45', note: 'أسبقية العمليات — 24 + 21 = 45.' },
-  { q: 'احسب: 15 × 6 − 20.', a: '70', note: 'أسبقية العمليات.' },
-  { q: 'إذا كان 5x = 45، فما قيمة x؟', a: '9', note: 'معادلة جبرية.' },
-  { q: 'ما ناتج 25% من 200؟', a: '50', note: 'نسبة مئوية.' },
-  { q: 'ما العدد الذي إذا أخذت ثلثه ثم أضفت 6 أصبح 18؟', a: '36', note: 'ذكاء رياضي — (36 ÷ 3) + 6 = 18.' },
-  { q: 'عدد إذا ضربته في 3 ثم طرحت 6 كان الناتج 21. ما العدد؟', a: '9', note: 'الصندوق الغامض — 9 × 3 − 6 = 21.' },
-  { q: 'عدد إذا أضفت إليه 8 ثم قسمت الناتج على 2 تحصل على 10. ما العدد؟', a: '12', note: 'الصندوق الغامض — (12 + 8) ÷ 2 = 10.' },
-  { q: 'أنا عدد بين 20 و30، يقبل القسمة على 3 و5 معاً. من أكون؟', a: '30', note: 'الصندوق الغامض — المضاعف المشترك الأصغر لـ 3 و5 هو 15 ومضاعفه 30.' },
+  { q: 'أب وابنه تعرضا لحادث. نُقل الابن إلى المستشفى وقال الجرّاح: «هذا ابني». كيف ذلك؟', a: 'أمه', note: 'المحقق الذكي' },
+  { q: 'أمامك كوب ماء نصفه ممتلئ. كيف تجعله يبدو ممتلئاً تماماً دون إضافة ماء؟', a: 'الهواء', note: 'المحقق الذكي' },
+  { q: 'لدى مريم 4 بنات، ولكل بنت أخ واحد. كم عدد أبناء مريم؟', a: '5', note: 'منطق' },
+  { q: 'دخل شخص إلى مطعم وطلب كأس ماء. وجّه النادل إليه مسدساً، فقال الشخص شكراً وغادر. لماذا؟', a: 'الفواق', note: 'المحقق الذكي' },
+  { q: 'إذا كان ثمن سلعة 240 درهماً وخُفّض بنسبة 25%، فما ثمنها الجديد؟', a: '180', note: 'حساب' },
+  { q: 'إذا كان ثمن 2 كغ من التفاح 18 درهماً، فكم ثمن 5 كغ بالسعر نفسه؟', a: '45', note: 'حساب' },
+  { q: 'إذا قطعت سيارة 150 كلم في 3 ساعات بسرعة ثابتة، فما سرعتها؟', a: '50', note: 'حساب' },
+  { q: 'إذا كان الرمز 🔑 يعني + و⭐ يعني ×، احسب: 3 ⭐ 4 🔑 2 مع أسبقية الضرب.', a: '14', note: 'شفرة سرية' },
+  { q: 'احسب: (120 ÷ 5) + (7 × 3).', a: '45', note: 'حساب' },
+  { q: 'احسب: 15 × 6 − 20.', a: '70', note: 'حساب' },
+  { q: 'إذا كان 5x = 45، فما قيمة x؟', a: '9', note: 'جبر' },
+  { q: 'ما ناتج 25% من 200؟', a: '50', note: 'نسبة مئوية' },
+  { q: 'ما العدد الذي إذا أخذت ثلثه ثم أضفت 6 أصبح 18؟', a: '36', note: 'ذكاء رياضي' },
+  { q: 'عدد إذا ضربته في 3 ثم طرحت 6 كان الناتج 21. ما العدد؟', a: '9', note: 'الصندوق الغامض' },
+  { q: 'عدد إذا أضفت إليه 8 ثم قسمت الناتج على 2 تحصل على 10. ما العدد؟', a: '12', note: 'الصندوق الغامض' },
+  { q: 'أنا عدد بين 20 و30، يقبل القسمة على 3 و5 معاً. من أكون؟', a: '30', note: 'الصندوق الغامض' },
 
   // المرحلة 6: القمة (126 - 150)
-  { q: 'أنا عدد من رقمين. مجموع رقميّ 11، وإذا عكست رقميّ نقص العدد 27. ما أنا؟', a: '74', note: 'الصندوق الغامض — 74 − 47 = 27 و7 + 4 = 11.' },
-  { q: 'رقم من خانتين: رقم العشرات أكبر من الآحاد بـ2، ومجموعهما 10. ما العدد؟', a: '64', note: 'الصندوق الغامض — 6 + 4 = 10 والفرق 2.' },
-  { q: 'رقم سري من رقمين: مجموع رقميه 9، والفرق بينهما 3، والرقم الأكبر أولاً. ما الرمز؟', a: '63', note: 'الصندوق الغامض — 6 + 3 = 9 والفرق 3.' },
-  { q: 'ثلاثة أعداد متتالية مجموعها 72. ما العدد الأوسط؟', a: '24', note: 'الصندوق الغامض — 23 + 24 + 25 = 72.' },
-  { q: 'قفل رقمي: العدد الأول نصف 8، والثاني ضعف 3، والثالث أصغر عدد أولي. ما الرمز؟', a: '462', note: 'الصندوق الغامض — 4، 6، 2.' },
-  { q: 'قفل من 3 أرقام: الأول نصف 10، الثاني عدد أضلاع المثلث، والثالث عدد أيام الأسبوع. ما الرمز؟', a: '537', note: 'الصندوق الغامض — 5، 3، 7.' },
-  { q: 'ما العدد التالي في التسلسل: 1، 1، 2، 3، 5، 8، ...؟', a: '13', note: 'تسلسل فيبوناتشي — كل عدد يساوي مجموع العددين السابقين.' },
-  { q: 'ما العدد التالي في التسلسل: 4، 9، 19، 39، ...؟', a: '79', note: 'متتالية صعبة — نضرب في 2 ثم نضيف 1.' },
-  { q: 'ما العدد التالي في التسلسل: 2، 5، 10، 17، 26، ...؟', a: '37', note: 'متتالية صعبة — الفروق 3، 5، 7، 9، ثم 11.' },
-  { q: 'ما العدد التالي في التسلسل: 81، 27، 9، 3، ...؟', a: '1', note: 'متتالية هندسية — نقسم على 3 كل مرة.' },
-  { q: 'ما العدد التالي في التسلسل: 100، 81، 64، 49، 36، ...؟', a: '25', note: 'متتالية المربعات — مربعات الأعداد من 10 نزولاً.' },
-  { q: 'ما العدد التالي في التسلسل: 1، 4، 9، 16، 25، ...؟', a: '36', note: 'متتالية المربعات — مربعات الأعداد من 1 إلى 6.' },
-  { q: 'ما العدد التالي في التسلسل: 7، 14، 28، 56، ...؟', a: '112', note: 'متتالية هندسية — نضاعف كل مرة.' },
-  { q: 'ما العدد التالي في التسلسل: 3، 6، 12، 24، ...؟', a: '48', note: 'متتالية هندسية — نضاعف كل مرة.' },
-  { q: 'ما العدد التالي في التسلسل: 2، 4، 8، 16، ...؟', a: '32', note: 'متتالية هندسية — كل عدد ضعف السابق.' },
-  { q: 'ما العدد التالي في التسلسل: 100، 90، 80، 70، ...؟', a: '60', note: 'متتالية — نطرح 10 كل مرة.' },
-  { q: 'ثلاثة صناديق: واحد فيه تفاح فقط، والثاني برتقال فقط، والثالث خليط. كل الملصقات خاطئة. إذا سحبت ثمرة واحدة من الصندوق المكتوب عليه «خليط»، ماذا تعرف؟', a: 'أنه يحتوي نوعاً واحداً فقط', note: 'لأن الملصق خاطئ، فلا يمكن أن يكون خليطاً؛ الثمرة المسحوبة تحدد نوعه ومنه تُستنتج البقية.' },
-  { q: 'وجدت رسالة تقول: «أنا لست في الصندوق الأحمر ولا الأزرق». وهناك صندوق أحمر وأزرق وأخضر، والرسالة داخل أحدها. إذا كانت الرسالة صادقة، فأين يمكن أن تكون؟', a: 'الصندوق الأخضر', note: 'منطق' },
-  { q: 'ثلاثة مفاتيح خارج غرفة، ومصباح واحد داخلها. يمكنك دخول الغرفة مرة واحدة فقط. كيف تعرف مفتاح المصباح؟', a: 'شغّل الأول دقائق ثم أطفئه، وشغّل الثاني وادخل: المضيء للثاني، الدافئ المطفأ للأول، والبارد المطفأ للثالث.', note: 'المحقق الذكي' },
-  { q: 'في عائلة، لكل ولد عدد من الإخوة يساوي عدد الأخوات، ولكل بنت عدد الإخوة ضعف عدد الأخوات. كم عدد الأولاد والبنات؟', a: '4 أولاد و3 بنات', note: 'للولد 3 إخوة و3 أخوات، وللبنت 4 إخوة و2 أختان.' },
-  { q: 'لديك حبلان، يحترق كل واحد منهما بالكامل في 60 دقيقة لكن بسرعة غير منتظمة. كيف تقيس 45 دقيقة؟', a: 'أشعل الحبل الأول من الطرفين والثاني من طرف واحد. عندما ينتهي الأول بعد 30 دقيقة، أشعل الطرف الآخر من الحبل الثاني؛ ينتهي بعد 15 دقيقة إضافية.', note: 'المجموع 45 دقيقة.' },
-  { q: 'أمامك بابان: واحد للنجاة وآخر للخطر، وحارسان؛ أحدهما يصدق دائماً والآخر يكذب دائماً. ما السؤال الواحد الذي تسأله لأحدهما لتعرف باب النجاة؟', a: 'اسأله: «لو سألت الحارس الآخر عن باب النجاة، أي باب سيشير إليه؟» ثم اختر الباب الآخر.', note: 'المتاهة العقلية' },
-  { q: 'رجل نظر إلى صورة وقال: «ليس لي إخوة ولا أخوات، لكن والد هذا الشخص هو ابن أبي». من في الصورة؟', a: 'ابنه', note: 'ابن أبي هو الرجل نفسه.' },
-  { q: 'لديك إناء سعته 5 لترات وآخر سعته 3 لترات. كيف تحصل على 4 لترات بالضبط؟', a: 'املأ إناء 5 لترات، وصب منه في إناء 3 حتى يمتلئ؛ يبقى لتران في إناء 5. أفرغ إناء 3، وانقل إليه اللترين، ثم املأ إناء 5 وصب منه لتراً واحداً لإكمال إناء 3؛ يبقى 4 لترات في إناء 5.', note: 'منطق' },
-  { q: 'لديك 8 كرات متشابهة، واحدة أخف (أو أثقل). ما أقل عدد من الوزنات بميزان الكفتين لمعرفة الكرة المختلفة؟', a: 'وزنتان', note: 'زن 3 مقابل 3؛ إذا تساوتا زن الكرتين المتبقيتين، وإذا اختلفتا زن كرتين من المجموعة المشتبه بها.' },
+  { q: 'أنا عدد من رقمين. مجموع رقميّ 11، وإذا عكست رقميّ نقص العدد 27. ما أنا؟', a: '74', note: 'الصندوق الغامض' },
+  { q: 'رقم من خانتين: رقم العشرات أكبر من الآحاد بـ2، ومجموعهما 10. ما العدد؟', a: '64', note: 'الصندوق الغامض' },
+  { q: 'رقم سري من رقمين: مجموع رقميه 9، والفرق بينهما 3، والرقم الأكبر أولاً. ما الرمز؟', a: '63', note: 'الصندوق الغامض' },
+  { q: 'ثلاثة أعداد متتالية مجموعها 72. ما العدد الأوسط؟', a: '24', note: 'الصندوق الغامض' },
+  { q: 'قفل رقمي: العدد الأول نصف 8، والثاني ضعف 3، والثالث أصغر عدد أولي. ما الرمز؟', a: '462', note: 'الصندوق الغامض' },
+  { q: 'قفل من 3 أرقام: الأول نصف 10، الثاني عدد أضلاع المثلث، والثالث عدد أيام الأسبوع. ما الرمز؟', a: '537', note: 'الصندوق الغامض' },
+  { q: 'ما العدد التالي في التسلسل: 1، 1، 2، 3، 5، 8، ...؟', a: '13', note: 'تسلسل' },
+  { q: 'ما العدد التالي في التسلسل: 4، 9، 19، 39، ...؟', a: '79', note: 'متتالية' },
+  { q: 'ما العدد التالي في التسلسل: 2، 5، 10، 17، 26، ...؟', a: '37', note: 'متتالية' },
+  { q: 'ما العدد التالي في التسلسل: 81، 27، 9، 3، ...؟', a: '1', note: 'متتالية' },
+  { q: 'ما العدد التالي في التسلسل: 100، 81، 64، 49، 36، ...؟', a: '25', note: 'متتالية' },
+  { q: 'ما العدد التالي في التسلسل: 1، 4، 9، 16، 25، ...؟', a: '36', note: 'متتالية' },
+  { q: 'ما العدد التالي في التسلسل: 7، 14، 28، 56، ...؟', a: '112', note: 'متتالية' },
+  { q: 'ما العدد التالي في التسلسل: 3، 6، 12، 24، ...؟', a: '48', note: 'متتالية' },
+  { q: 'ما العدد التالي في التسلسل: 2، 4، 8، 16، ...؟', a: '32', note: 'متتالية' },
+  { q: 'ما العدد التالي في التسلسل: 100، 90، 80، 70، ...؟', a: '60', note: 'متتالية' },
+  { q: 'ثلاثة صناديق والملصقات خاطئة؛ إذا سحبت ثمرة واحدة من «خليط»، ماذا تعرف؟', a: 'نوع واحد', note: 'منطق' },
+  { q: 'رسالة تقول «لست في الأحمر ولا الأزرق»؛ أين يمكن أن تكون؟', a: 'الأخضر', note: 'منطق' },
+  { q: 'ثلاثة مفاتيح ومصباح واحد بدخول واحد؛ كيف تعرف المفتاح؟', a: 'الحرارة', note: 'المحقق الذكي' },
+  { q: 'لكل ولد إخوة يساوي الأخوات، ولكل بنت الإخوة ضعف الأخوات؛ كم العدد؟', a: '7', note: 'منطق' },
+  { q: 'حبلان يحترق كل منهما في 60 دقيقة؛ كيف تقيس 45 دقيقة؟', a: 'طرفان', note: 'منطق' },
+  { q: 'بابان وحارسان؛ ما السؤال الواحد لمعرفة باب النجاة؟', a: 'الآخر', note: 'المتاهة العقلية' },
+  { q: 'والد الشخص ابن أبي؛ من في الصورة؟', a: 'ابنه', note: 'منطق' },
+  { q: 'إناء 5 لترات و3 لترات؛ كيف تحصل على 4 لترات؟', a: 'صب', note: 'منطق' },
+  { q: '8 كرات متشابهة؛ ما أقل عدد من الوزنات؟', a: 'وزنتان', note: 'منطق' },
 ];
 
 const STAGES = [
@@ -195,7 +199,18 @@ const STAGES = [
   { id: 6, title: 'القمة', color: '#EF4444', badge: '06' },
 ];
 
-const QUESTIONS_PER_STAGE = 25;
+const ARABIC_EXTRA_CHARS = [
+  'ا', 'ب', 'ت', 'ث', 'ج', 'ح', 'خ', 'د', 'ذ', 'ر', 'ز', 'س', 'ش', 'ص', 'ض', 'ط', 'ظ',
+  'ع', 'غ', 'ف', 'ق', 'ك', 'ل', 'م', 'ن', 'ه', 'و', 'ي', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+];
+
+function normalizeChar(ch = '') {
+  return ch
+    .replace(/[أإآا]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .trim();
+}
 
 function normalizeAnswer(str = '') {
   return str
@@ -203,23 +218,61 @@ function normalizeAnswer(str = '') {
     .replace(/[أإآا]/g, 'ا')
     .replace(/ى/g, 'ي')
     .replace(/ة/g, 'ه')
-    .replace(/[^\u0600-\u06FFa-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
+    .replace(/[^\u0600-\u06FFa-z0-9]/g, '')
     .trim();
+}
+
+function formatTimer(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function buildKeyboardChars(answer, seed) {
+  // نحتفظ بكل حروف الجواب بتكرارها الحقيقي أولاً
+  const answerChars = answer.replace(/\s+/g, '').split('');
+  const chars = [...answerChars];
+  const presentNorms = new Set(answerChars.map(normalizeChar));
+
+  let idx = seed % ARABIC_EXTRA_CHARS.length;
+  const targetSize = Math.max(12, answerChars.length + 6);
+  while (chars.length < targetSize) {
+    const candidate = ARABIC_EXTRA_CHARS[idx % ARABIC_EXTRA_CHARS.length];
+    const norm = normalizeChar(candidate);
+    if (!presentNorms.has(norm)) {
+      presentNorms.add(norm);
+      chars.push(candidate);
+    }
+    idx += 3;
+  }
+
+  return chars.sort((a, b) => {
+    const ha = (a.charCodeAt(0) * 17 + seed) % 97;
+    const hb = (b.charCodeAt(0) * 17 + seed) % 97;
+    return ha - hb;
+  });
 }
 
 export default function App() {
   const [solvedIds, setSolvedIds] = useState([]);
-  const [stars, setStars] = useState(0);
+  const [points, setPoints] = useState(100);
   const [chestsOpened, setChestsOpened] = useState(0);
-  const [screen, setScreen] = useState('map'); // 'map' | 'play'
+  const [screen, setScreen] = useState('map');
   const [activeStage, setActiveStage] = useState(1);
   const [currentIndexInStage, setCurrentIndexInStage] = useState(0);
-  const [userAnswer, setUserAnswer] = useState('');
-  const [feedback, setFeedback] = useState(null); // null | { ok: boolean, message: string }
+
+  const [slots, setSlots] = useState([]);
+  const [activeSlotIndex, setActiveSlotIndex] = useState(0);
+  const [revealedIndices, setRevealedIndices] = useState([]);
+  const [feedback, setFeedback] = useState(null);
   const [showAnswer, setShowAnswer] = useState(false);
 
+  const [secondsLeft, setSecondsLeft] = useState(INITIAL_TIMER_SECONDS);
+  const [adModal, setAdModal] = useState(null); // null | { type: 'reveal' | 'timer', countdown: number, failed?: boolean }
+  const [vipModalText, setVipModalText] = useState(null);
+
   const cloudAnim = useRef(new Animated.Value(0)).current;
+  const alarmAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     (async () => {
@@ -228,7 +281,7 @@ export default function App() {
         if (saved) {
           const parsed = JSON.parse(saved);
           setSolvedIds(Array.isArray(parsed.solvedIds) ? parsed.solvedIds : []);
-          setStars(typeof parsed.stars === 'number' ? parsed.stars : 0);
+          setPoints(typeof parsed.points === 'number' ? parsed.points : 100);
           setChestsOpened(typeof parsed.chestsOpened === 'number' ? parsed.chestsOpened : 0);
         }
       } catch (e) {}
@@ -244,13 +297,13 @@ export default function App() {
     ).start();
   }, [cloudAnim]);
 
-  const saveProgress = async (nextSolved, nextStars, nextChests) => {
+  const saveProgress = async (nextSolved, nextPoints, nextChests) => {
     try {
       await AsyncStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
           solvedIds: nextSolved,
-          stars: nextStars,
+          points: nextPoints,
           chestsOpened: nextChests,
         })
       );
@@ -275,11 +328,32 @@ export default function App() {
     if (stageId === 1) return true;
     const prevStage = stagesWithQuestions[stageId - 2];
     if (!prevStage) return false;
-    return prevStage.solvedCount >= Math.ceil(QUESTIONS_PER_STAGE * 0.6) || prevStage.solvedCount === QUESTIONS_PER_STAGE;
+    return (
+      prevStage.solvedCount >= Math.ceil(QUESTIONS_PER_STAGE * 0.6) ||
+      prevStage.solvedCount === QUESTIONS_PER_STAGE
+    );
   };
 
   const currentStageObj = stagesWithQuestions[activeStage - 1] || stagesWithQuestions[0];
   const currentQuestion = currentStageObj.items[currentIndexInStage] || currentStageObj.items[0];
+  const answerChars = useMemo(
+    () => currentQuestion.a.replace(/\s+/g, '').split(''),
+    [currentQuestion]
+  );
+  const keyboardChars = useMemo(
+    () => buildKeyboardChars(currentQuestion.a, currentQuestion.id),
+    [currentQuestion]
+  );
+
+  const initQuestionState = (question) => {
+    const len = question.a.replace(/\s+/g, '').length;
+    setSlots(Array(len).fill(''));
+    setActiveSlotIndex(0);
+    setRevealedIndices([]);
+    setFeedback(null);
+    setShowAnswer(false);
+    setSecondsLeft(INITIAL_TIMER_SECONDS);
+  };
 
   const openStage = (stageId) => {
     if (!isStageUnlocked(stageId)) {
@@ -289,53 +363,148 @@ export default function App() {
     setActiveStage(stageId);
     const stageData = stagesWithQuestions[stageId - 1];
     const firstUnsolved = stageData.items.findIndex((q) => !solvedIds.includes(q.id));
-    setCurrentIndexInStage(firstUnsolved >= 0 ? firstUnsolved : 0);
-    setUserAnswer('');
-    setFeedback(null);
-    setShowAnswer(false);
+    const targetIdx = firstUnsolved >= 0 ? firstUnsolved : 0;
+    setCurrentIndexInStage(targetIdx);
+    initQuestionState(stageData.items[targetIdx]);
     setScreen('play');
   };
 
-  const handleCheckAnswer = () => {
-    const cleanInput = normalizeAnswer(userAnswer);
-    const cleanTarget = normalizeAnswer(currentQuestion.a);
-    if (!cleanInput) {
-      setFeedback({ ok: false, message: 'اكتب جوابك أولاً قبل التحقق.' });
+  useEffect(() => {
+    if (screen !== 'play' || adModal) return;
+    if (secondsLeft <= 0) {
+      setAdModal({ type: 'timer', countdown: 3, failed: false });
       return;
     }
-    const isMatch =
-      cleanInput === cleanTarget ||
-      (cleanTarget.length >= 3 && cleanTarget.includes(cleanInput) && cleanInput.length >= Math.min(4, cleanTarget.length));
+    const t = setTimeout(() => setSecondsLeft((prev) => prev - 1), 1000);
+    return () => clearTimeout(t);
+  }, [screen, secondsLeft, adModal]);
 
-    if (isMatch) {
+  useEffect(() => {
+    if (!adModal || adModal.failed) return;
+    if (adModal.countdown <= 0) {
+      if (adModal.type === 'timer') {
+        setSecondsLeft((prev) => prev + BONUS_TIMER_SECONDS);
+        setFeedback({ ok: true, message: 'ربحت +30 ثانية إضافية للتفكير!' });
+      } else if (adModal.type === 'reveal') {
+        const unrevealed = answerChars
+          .map((_, idx) => idx)
+          .filter((idx) => !revealedIndices.includes(idx));
+        if (unrevealed.length > 0) {
+          const chosenIdx = unrevealed[0];
+          const nextSlots = [...slots];
+          nextSlots[chosenIdx] = answerChars[chosenIdx];
+          setSlots(nextSlots);
+          setRevealedIndices((prev) => [...prev, chosenIdx]);
+          const nextEmpty = nextSlots.findIndex((ch) => !ch);
+          setActiveSlotIndex(nextEmpty >= 0 ? nextEmpty : 0);
+          setFeedback({ ok: true, message: `تم كشف الحرف «${answerChars[chosenIdx]}» وتثبيته.` });
+          if (nextSlots.every(Boolean)) {
+            evaluateCompletedWord(nextSlots);
+          }
+        }
+      }
+      setAdModal(null);
+      return;
+    }
+    const t = setTimeout(() => {
+      setAdModal((prev) => (prev ? { ...prev, countdown: prev.countdown - 1 } : null));
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [adModal, answerChars, revealedIndices, slots]);
+
+  const triggerAlarm = () => {
+    Vibration.vibrate(220);
+    alarmAnim.setValue(0);
+    Animated.sequence([
+      Animated.timing(alarmAnim, { toValue: 1, duration: 90, useNativeDriver: true }),
+      Animated.timing(alarmAnim, { toValue: -1, duration: 90, useNativeDriver: true }),
+      Animated.timing(alarmAnim, { toValue: 1, duration: 90, useNativeDriver: true }),
+      Animated.timing(alarmAnim, { toValue: 0, duration: 90, useNativeDriver: true }),
+    ]).start();
+  };
+
+  const evaluateCompletedWord = (candidateSlots) => {
+    const guess = normalizeAnswer(candidateSlots.join(''));
+    const target = normalizeAnswer(currentQuestion.a);
+
+    if (guess === target) {
       const alreadySolved = solvedIds.includes(currentQuestion.id);
       const nextSolved = alreadySolved ? solvedIds : [...solvedIds, currentQuestion.id];
-      const nextStars = alreadySolved ? stars : stars + 1;
+      const nextPoints = alreadySolved ? points : points + 10;
       const earnedChest = !alreadySolved && nextSolved.length % 25 === 0;
       const nextChests = earnedChest ? chestsOpened + 1 : chestsOpened;
 
       setSolvedIds(nextSolved);
-      setStars(nextStars);
+      setPoints(nextPoints);
       setChestsOpened(nextChests);
-      saveProgress(nextSolved, nextStars, nextChests);
+      saveProgress(nextSolved, nextPoints, nextChests);
 
       setFeedback({
         ok: true,
         message: earnedChest
-          ? 'جواب صحيح! فتحت صندوقاً جديداً في رحلة العباقرة.'
-          : 'أحسنت! جواب صحيح ومضبوط.',
+          ? 'جواب صحيح! +10 نقط وفتحت صندوقاً جديداً.'
+          : 'أحسنت! جواب صحيح (+10 نقط).',
       });
     } else {
-      setFeedback({ ok: false, message: 'ليس بعد؛ جرّب صياغة أخرى أو اكشف الجواب.' });
+      triggerAlarm();
+      const nextPoints = Math.max(0, points - PENALTY_POINTS);
+      setPoints(nextPoints);
+      saveProgress(solvedIds, nextPoints, chestsOpened);
+      setFeedback({
+        ok: false,
+        message: `تنبيه: الكلمة خاطئة! تم خصم ${PENALTY_POINTS} نقط.`,
+      });
     }
   };
 
-  const handleNext = () => {
+  const handlePickChar = (ch) => {
+    if (slots.length === 0) return;
+    const isCurrentProtected = revealedIndices.includes(activeSlotIndex);
+    const targetIdx =
+      !isCurrentProtected && slots[activeSlotIndex] === ''
+        ? activeSlotIndex
+        : slots.findIndex((s, i) => s === '' && !revealedIndices.includes(i));
+    if (targetIdx === -1) return;
+
+    const nextSlots = [...slots];
+    nextSlots[targetIdx] = ch;
+    setSlots(nextSlots);
     setFeedback(null);
-    setShowAnswer(false);
-    setUserAnswer('');
-    if (currentIndexInStage + 1 < currentStageObj.items.length) {
-      setCurrentIndexInStage(currentIndexInStage + 1);
+
+    const nextEmpty = nextSlots.findIndex((s, i) => i > targetIdx && s === '' && !revealedIndices.includes(i));
+    if (nextEmpty !== -1) {
+      setActiveSlotIndex(nextEmpty);
+    } else {
+      const anyEmpty = nextSlots.findIndex((s, i) => s === '' && !revealedIndices.includes(i));
+      setActiveSlotIndex(anyEmpty !== -1 ? anyEmpty : targetIdx);
+    }
+
+    if (nextSlots.every((s) => s !== '')) {
+      evaluateCompletedWord(nextSlots);
+    }
+  };
+
+  const handleClearSlot = () => {
+    if (slots.length === 0) return;
+    const idxToClear =
+      slots[activeSlotIndex] !== '' && !revealedIndices.includes(activeSlotIndex)
+        ? activeSlotIndex
+        : [...Array(slots.length).keys()]
+            .reverse()
+            .find((i) => slots[i] !== '' && !revealedIndices.includes(i));
+    if (idxToClear === undefined) return;
+    const nextSlots = [...slots];
+    nextSlots[idxToClear] = '';
+    setSlots(nextSlots);
+    setActiveSlotIndex(idxToClear);
+    setFeedback(null);
+  };
+
+  const handleNext = () => {
+    const nextIdx = currentIndexInStage + 1;
+    if (nextIdx < currentStageObj.items.length) {
+      setCurrentIndexInStage(nextIdx);
+      initQuestionState(currentStageObj.items[nextIdx]);
     } else if (activeStage < STAGES.length && isStageUnlocked(activeStage + 1)) {
       openStage(activeStage + 1);
     } else {
@@ -345,7 +514,12 @@ export default function App() {
 
   const cloudTranslate = cloudAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [-3, 3],
+    outputRange: [-2, 2],
+  });
+
+  const alarmTranslate = alarmAnim.interpolate({
+    inputRange: [-1, 0, 1],
+    outputRange: [-7, 0, 7],
   });
 
   const totalSolved = solvedIds.length;
@@ -355,27 +529,22 @@ export default function App() {
     <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="light-content" backgroundColor="#0B132B" />
 
-      {/* الشريط العلوي المتمركز بدقة بين النجمة والصندوق */}
       <View style={styles.topBar}>
         <View style={styles.metricBadge}>
-          <Text style={styles.metricIcon}>★</Text>
-          <Text style={styles.metricValue}>{stars}</Text>
+          <Text style={styles.starIcon}>★</Text>
+          <Text style={styles.metricValue}>{points}</Text>
         </View>
 
-        <View style={styles.centerSlot}>
-          <View style={styles.centerPill}>
-            <Text style={styles.centerPillText} numberOfLines={1}>
-              {totalSolved} / {RAW_150_QUESTIONS.length} • {progressPercent}%
-            </Text>
-            <View style={styles.miniTrack}>
-              <View style={[styles.miniFill, { width: `${progressPercent}%` }]} />
-            </View>
-          </View>
+        <View style={styles.greenBarTrack}>
+          <View style={[styles.greenBarFill, { width: `${progressPercent}%` }]} />
+          <Text style={styles.greenBarLabel} numberOfLines={1}>
+            {totalSolved} / {RAW_150_QUESTIONS.length}
+          </Text>
         </View>
 
         <View style={styles.metricBadge}>
           <Text style={styles.metricValue}>{chestsOpened}</Text>
-          <Text style={styles.metricIcon}>▣</Text>
+          <Text style={styles.chestIcon}>▣</Text>
         </View>
       </View>
 
@@ -383,7 +552,19 @@ export default function App() {
         <ScrollView contentContainerStyle={styles.mapContainer} showsVerticalScrollIndicator={false}>
           <View style={styles.headerCard}>
             <Text style={styles.appTitle}>رحلة العباقرة — المملكة المغربية</Text>
-            <Text style={styles.appSubtitle}>6 مراحل • 25 تحدياً في كل مرحلة (150 سؤالاً)</Text>
+            <Text style={styles.appSubtitle}>6 مراحل • 150 تحدياً</Text>
+          </View>
+
+          <View style={styles.vipRow}>
+            {['VIP 1', 'VIP 2', 'VIP 3'].map((vip) => (
+              <TouchableOpacity
+                key={vip}
+                style={styles.vipChip}
+                onPress={() => setVipModalText(`${vip} قيد التجهيز وسيُفتح في التحديث القادم.`)}
+              >
+                <Text style={styles.vipChipText}>🔒 {vip}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
 
           <View style={styles.trailWrapper}>
@@ -396,7 +577,6 @@ export default function App() {
                   {revIdx > 0 && <View style={styles.connectorLine} />}
 
                   <View style={[styles.nodeBlock, isLeft ? styles.alignStart : styles.alignEnd]}>
-                    {/* عقدة المرحلة مع غمامة تغطي الدائرة المقفولة فقط دون حجب العنوان */}
                     <TouchableOpacity
                       activeOpacity={0.85}
                       onPress={() => openStage(stage.id)}
@@ -416,23 +596,17 @@ export default function App() {
                         {!unlocked && (
                           <Animated.View
                             pointerEvents="none"
-                            style={[
-                              styles.cloudOverlay,
-                              { transform: [{ translateX: cloudTranslate }] },
-                            ]}
+                            style={[styles.cloudOverlay, { transform: [{ translateX: cloudTranslate }] }]}
                           >
-                            <View style={styles.cloudPuffMain} />
-                            <View style={styles.cloudPuffLeft} />
-                            <View style={styles.cloudPuffRight} />
-                            <Text style={styles.lockGlyph}>⚿</Text>
+                            <View style={styles.cloudPuff} />
+                            <Text style={styles.lockGlyph}>🔒</Text>
                           </Animated.View>
                         )}
                       </View>
                     </TouchableOpacity>
 
-                    {/* اسم المرحلة يبقى واضحاً بالكامل أسفل العقدة */}
                     <View style={styles.stageLabelBox}>
-                      <Text style={[styles.stageTitle, { color: unlocked ? '#F8FAFC' : '#94A3B8' }]}>
+                      <Text style={[styles.stageTitle, { color: unlocked ? '#F8FAFC' : '#CBD5E1' }]}>
                         {stage.title}
                       </Text>
                     </View>
@@ -448,37 +622,60 @@ export default function App() {
             <TouchableOpacity onPress={() => setScreen('map')} style={styles.backBtn}>
               <Text style={styles.backBtnText}>← الخريطة</Text>
             </TouchableOpacity>
-            <View style={[styles.stageTag, { backgroundColor: `${currentStageObj.color}22`, borderColor: currentStageObj.color }]}>
+
+            <View style={styles.timerPill}>
+              <Text style={styles.timerText}>⏱ {formatTimer(secondsLeft)}</Text>
+            </View>
+
+            <View style={[styles.stageTag, { borderColor: currentStageObj.color }]}>
               <Text style={[styles.stageTagText, { color: currentStageObj.color }]}>
-                {currentStageObj.title} • {currentIndexInStage + 1}/{currentStageObj.items.length}
+                {currentIndexInStage + 1}/{currentStageObj.items.length}
               </Text>
             </View>
           </View>
 
-          <View style={styles.questionCard}>
-            <Text style={styles.noteText}>{currentQuestion.note}</Text>
+          <Animated.View
+            style={[
+              styles.questionCard,
+              feedback && !feedback.ok && styles.alarmBorder,
+              { transform: [{ translateX: alarmTranslate }] },
+            ]}
+          >
+            <Text style={styles.noteText}>
+              {currentStageObj.title} • {currentQuestion.note}
+            </Text>
             <Text style={styles.questionText}>{currentQuestion.q}</Text>
 
-            <TextInput
-              style={styles.input}
-              value={userAnswer}
-              onChangeText={setUserAnswer}
-              placeholder="اكتب الجواب هنا..."
-              placeholderTextColor="#64748B"
-              textAlign="right"
-            />
+            <View style={styles.slotsRow}>
+              {slots.map((ch, idx) => {
+                const isActive = idx === activeSlotIndex;
+                const isRevealed = revealedIndices.includes(idx);
+                return (
+                  <TouchableOpacity
+                    key={idx}
+                    onPress={() => setActiveSlotIndex(idx)}
+                    style={[
+                      styles.slotBox,
+                      isActive && styles.slotBoxActive,
+                      isRevealed && styles.slotBoxRevealed,
+                    ]}
+                  >
+                    <Text style={styles.slotText}>{ch}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
 
-            <View style={styles.actionsRow}>
-              <TouchableOpacity style={styles.primaryBtn} onPress={handleCheckAnswer}>
-                <Text style={styles.primaryBtnText}>تحقق من الجواب</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.secondaryBtn}
-                onPress={() => setShowAnswer((prev) => !prev)}
-              >
-                <Text style={styles.secondaryBtnText}>{showAnswer ? 'إخفاء الجواب' : 'كشف الجواب'}</Text>
-              </TouchableOpacity>
+            <View style={styles.keyboardGrid}>
+              {keyboardChars.map((ch, idx) => (
+                <TouchableOpacity
+                  key={`${ch}-${idx}`}
+                  style={styles.keyBtn}
+                  onPress={() => handlePickChar(ch)}
+                >
+                  <Text style={styles.keyText}>{ch}</Text>
+                </TouchableOpacity>
+              ))}
             </View>
 
             {feedback && (
@@ -489,17 +686,78 @@ export default function App() {
 
             {showAnswer && (
               <View style={styles.answerRevealBox}>
-                <Text style={styles.answerRevealLabel}>الجواب الصحيح:</Text>
                 <Text style={styles.answerRevealValue}>{currentQuestion.a}</Text>
               </View>
             )}
 
-            <TouchableOpacity style={styles.nextBtn} onPress={handleNext}>
-              <Text style={styles.nextBtnText}>التحدي التالي →</Text>
-            </TouchableOpacity>
-          </View>
+            <View style={styles.bottomActionsRow}>
+              <TouchableOpacity style={styles.actionChip} onPress={handleClearSlot}>
+                <Text style={styles.actionChipText}>مسح</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.actionChip}
+                onPress={() => setShowAnswer((prev) => !prev)}
+              >
+                <Text style={styles.actionChipText}>{showAnswer ? 'إخفاء' : 'تلميح'}</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.actionChip, styles.revealAdChip]}
+                onPress={() => setAdModal({ type: 'reveal', countdown: 3, failed: false })}
+              >
+                <Text style={styles.revealAdText}>كشف الحرف</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={[styles.actionChip, styles.nextChip]} onPress={handleNext}>
+                <Text style={styles.nextChipText}>التالي →</Text>
+              </TouchableOpacity>
+            </View>
+          </Animated.View>
         </ScrollView>
       )}
+
+      <Modal visible={!!adModal} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>
+              {adModal?.type === 'timer'
+                ? 'انتهى الوقت! شاهد الفيديو لربح +30 ثانية'
+                : 'إعلان فيديو مكافئ لكشف حرف'}
+            </Text>
+            <Text style={styles.modalSub}>
+              {adModal?.failed
+                ? 'تعذر تحميل الإعلان حالياً، جرّب إعادة المحاولة.'
+                : `جاري عرض الفيديو... ${adModal?.countdown ?? 0} ث`}
+            </Text>
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={styles.modalRetryBtn}
+                onPress={() =>
+                  setAdModal((prev) => (prev ? { ...prev, countdown: 3, failed: false } : null))
+                }
+              >
+                <Text style={styles.modalCloseText}>إعادة المحاولة</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setAdModal(null)}>
+                <Text style={styles.modalCloseText}>إلغاء</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={!!vipModalText} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>سلسلة VIP</Text>
+            <Text style={styles.modalSub}>{vipModalText}</Text>
+            <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setVipModalText(null)}>
+              <Text style={styles.modalCloseText}>حسناً</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -512,341 +770,228 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     backgroundColor: '#111C3A',
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255,255,255,0.08)',
     gap: 8,
   },
   metricBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#1C2541',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 14,
-    gap: 5,
-    minWidth: 58,
-    justifyContent: 'center',
-  },
-  metricIcon: {
-    color: '#FBBF24',
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  metricValue: {
-    color: '#F8FAFC',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  centerSlot: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  centerPill: {
-    width: '100%',
-    maxWidth: 190,
-    backgroundColor: '#0B132B',
-    borderRadius: 14,
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 5,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.12)',
-    alignItems: 'center',
+    borderRadius: 12,
+    gap: 4,
   },
-  centerPillText: {
-    color: '#E2E8F0',
-    fontSize: 12,
-    fontWeight: '700',
-    marginBottom: 4,
-  },
-  miniTrack: {
-    width: '100%',
-    height: 4,
-    borderRadius: 2,
+  starIcon: { color: '#FBBF24', fontSize: 13, fontWeight: '800' },
+  chestIcon: { color: '#F59E0B', fontSize: 13, fontWeight: '800' },
+  metricValue: { color: '#F8FAFC', fontSize: 12.5, fontWeight: '700' },
+  greenBarTrack: {
+    flex: 1,
+    height: 22,
+    borderRadius: 11,
     backgroundColor: '#1E293B',
     overflow: 'hidden',
-  },
-  miniFill: {
-    height: '100%',
-    backgroundColor: '#38BDF8',
-    borderRadius: 2,
-  },
-  mapContainer: {
-    padding: 16,
-    paddingBottom: 40,
-  },
-  headerCard: {
-    backgroundColor: '#162447',
-    borderRadius: 18,
-    padding: 16,
-    marginBottom: 20,
+    justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: '#22C55E55',
   },
-  appTitle: {
-    color: '#F8FAFC',
-    fontSize: 19,
+  greenBarFill: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: '#22C55E',
+  },
+  greenBarLabel: {
+    color: '#FFFFFF',
+    fontSize: 11,
     fontWeight: '800',
     textAlign: 'center',
   },
-  appSubtitle: {
-    color: '#94A3B8',
-    fontSize: 12.5,
-    textAlign: 'center',
-    marginTop: 5,
+  mapContainer: { padding: 14, paddingBottom: 32 },
+  headerCard: {
+    backgroundColor: '#162447',
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 10,
   },
-  trailWrapper: {
+  appTitle: { color: '#F8FAFC', fontSize: 17, fontWeight: '800', textAlign: 'center' },
+  appSubtitle: { color: '#94A3B8', fontSize: 12, textAlign: 'center', marginTop: 3 },
+  vipRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginBottom: 14 },
+  vipChip: {
+    flex: 1,
+    backgroundColor: '#1C2541',
+    borderRadius: 10,
+    paddingVertical: 7,
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#D9770666',
   },
-  nodeRow: {
-    width: '100%',
-    alignItems: 'center',
-    position: 'relative',
-  },
-  connectorLine: {
-    width: 3,
-    height: 28,
-    backgroundColor: 'rgba(148, 163, 184, 0.35)',
-    marginVertical: 2,
-  },
-  nodeBlock: {
-    width: '100%',
-    paddingHorizontal: Math.max(12, SCREEN_WIDTH * 0.08),
-  },
-  alignStart: {
-    alignItems: 'flex-start',
-  },
-  alignEnd: {
-    alignItems: 'flex-end',
-  },
-  nodeTouchArea: {
-    alignItems: 'center',
-  },
+  vipChipText: { color: '#FDE68A', fontSize: 11.5, fontWeight: '700' },
+  trailWrapper: { alignItems: 'center' },
+  nodeRow: { width: '100%', alignItems: 'center' },
+  connectorLine: { width: 3, height: 18, backgroundColor: 'rgba(148,163,184,0.35)' },
+  nodeBlock: { width: '100%', paddingHorizontal: Math.max(12, SCREEN_WIDTH * 0.08) },
+  alignStart: { alignItems: 'flex-start' },
+  alignEnd: { alignItems: 'flex-end' },
+  nodeTouchArea: { alignItems: 'center' },
   nodeCircle: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
+    width: 82,
+    height: 82,
+    borderRadius: 41,
     borderWidth: 3,
     alignItems: 'center',
     justifyContent: 'center',
-    position: 'relative',
-    overflow: 'visible',
   },
-  nodeNumber: {
-    fontSize: 22,
-    fontWeight: '900',
-  },
-  nodeCount: {
-    color: '#CBD5E1',
-    fontSize: 12,
-    fontWeight: '700',
-    marginTop: 2,
-  },
+  nodeNumber: { fontSize: 19, fontWeight: '900' },
+  nodeCount: { color: '#CBD5E1', fontSize: 11, fontWeight: '700' },
   cloudOverlay: {
     position: 'absolute',
-    width: 108,
-    height: 76,
+    top: -10,
+    width: 68,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: 'rgba(241,245,249,0.92)',
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 5,
   },
-  cloudPuffMain: {
-    position: 'absolute',
-    width: 82,
-    height: 46,
-    borderRadius: 24,
-    backgroundColor: 'rgba(226, 232, 240, 0.9)',
-    bottom: 8,
-  },
-  cloudPuffLeft: {
-    position: 'absolute',
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(241, 245, 249, 0.92)',
-    left: 8,
-    bottom: 14,
-  },
-  cloudPuffRight: {
-    position: 'absolute',
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(241, 245, 249, 0.92)',
-    right: 10,
-    bottom: 12,
-  },
-  lockGlyph: {
-    position: 'relative',
-    zIndex: 10,
-    fontSize: 18,
-    color: '#0F172A',
-    fontWeight: '900',
-  },
+  cloudPuff: { position: 'absolute', width: 28, height: 28, borderRadius: 14, left: 6 },
+  lockGlyph: { fontSize: 13 },
   stageLabelBox: {
-    marginTop: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 4,
-    borderRadius: 12,
+    marginTop: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 3,
+    borderRadius: 10,
     backgroundColor: '#111C3A',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
   },
-  stageTitle: {
-    fontSize: 14,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  playContainer: {
-    padding: 16,
-    paddingBottom: 40,
-  },
+  stageTitle: { fontSize: 13, fontWeight: '800' },
+  playContainer: { padding: 14, paddingBottom: 32 },
   playHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    marginBottom: 12,
+    gap: 8,
   },
-  backBtn: {
-    backgroundColor: '#1C2541',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-  },
-  backBtnText: {
-    color: '#E2E8F0',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  stageTag: {
+  backBtn: { backgroundColor: '#1C2541', paddingHorizontal: 11, paddingVertical: 7, borderRadius: 10 },
+  backBtnText: { color: '#E2E8F0', fontSize: 12.5, fontWeight: '700' },
+  timerPill: {
+    backgroundColor: '#0F172A',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 12,
     borderWidth: 1,
+    borderColor: '#38BDF866',
   },
-  stageTagText: {
-    fontSize: 13,
-    fontWeight: '800',
-  },
+  timerText: { color: '#38BDF8', fontSize: 13, fontWeight: '800' },
+  stageTag: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1 },
+  stageTagText: { fontSize: 12, fontWeight: '800' },
   questionCard: {
     backgroundColor: '#162447',
-    borderRadius: 20,
-    padding: 18,
+    borderRadius: 18,
+    padding: 14,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.08)',
   },
-  noteText: {
-    color: '#94A3B8',
-    fontSize: 12,
-    textAlign: 'right',
-    marginBottom: 8,
-  },
+  alarmBorder: { borderColor: '#EF4444', borderWidth: 2 },
+  noteText: { color: '#94A3B8', fontSize: 11.5, textAlign: 'right', marginBottom: 6 },
   questionText: {
     color: '#F8FAFC',
-    fontSize: 18,
-    lineHeight: 30,
+    fontSize: 16.5,
+    lineHeight: 27,
     fontWeight: '700',
     textAlign: 'right',
-    marginBottom: 16,
-  },
-  input: {
-    backgroundColor: '#0B132B',
-    color: '#F8FAFC',
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 15,
-    borderWidth: 1,
-    borderColor: 'rgba(148,163,184,0.3)',
     marginBottom: 14,
   },
-  actionsRow: {
-    flexDirection: 'row',
-    gap: 10,
+  slotsRow: {
+    flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 7,
+    marginBottom: 14,
   },
-  primaryBtn: {
-    flex: 1,
-    backgroundColor: '#2563EB',
-    paddingVertical: 12,
-    borderRadius: 14,
-    alignItems: 'center',
-  },
-  primaryBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  secondaryBtn: {
-    backgroundColor: '#1E293B',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 14,
+  slotBox: {
+    width: 38,
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: '#0B132B',
+    borderWidth: 1.5,
+    borderColor: '#334155',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryBtnText: {
-    color: '#E2E8F0',
-    fontSize: 13,
-    fontWeight: '700',
+  slotBoxActive: { borderColor: '#F59E0B', backgroundColor: '#1E293B' },
+  slotBoxRevealed: { borderColor: '#22C55E' },
+  slotText: { color: '#F8FAFC', fontSize: 18, fontWeight: '800' },
+  keyboardGrid: {
+    flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 7,
+    marginBottom: 12,
   },
-  feedbackBox: {
-    marginTop: 14,
-    padding: 12,
-    borderRadius: 12,
-  },
-  feedbackOk: {
-    backgroundColor: 'rgba(34, 197, 94, 0.18)',
-    borderWidth: 1,
-    borderColor: '#22C55E',
-  },
-  feedbackErr: {
-    backgroundColor: 'rgba(239, 68, 68, 0.18)',
-    borderWidth: 1,
-    borderColor: '#EF4444',
-  },
-  feedbackText: {
-    color: '#F8FAFC',
-    fontSize: 13.5,
-    textAlign: 'right',
-    fontWeight: '600',
-  },
-  answerRevealBox: {
-    marginTop: 12,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: '#0B132B',
-    borderWidth: 1,
-    borderColor: 'rgba(251, 191, 36, 0.45)',
-  },
-  answerRevealLabel: {
-    color: '#FBBF24',
-    fontSize: 12,
-    fontWeight: '700',
-    textAlign: 'right',
-  },
-  answerRevealValue: {
-    color: '#F8FAFC',
-    fontSize: 15,
-    fontWeight: '700',
-    textAlign: 'right',
-    marginTop: 4,
-  },
-  nextBtn: {
-    marginTop: 16,
-    backgroundColor: '#0F172A',
-    paddingVertical: 12,
-    borderRadius: 14,
+  keyBtn: {
+    width: 44,
+    height: 40,
+    borderRadius: 9,
+    backgroundColor: '#F8FAFC',
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  keyText: { color: '#0F172A', fontSize: 16, fontWeight: '800' },
+  feedbackBox: { padding: 10, borderRadius: 10, marginBottom: 10 },
+  feedbackOk: { backgroundColor: 'rgba(34,197,94,0.2)', borderWidth: 1, borderColor: '#22C55E' },
+  feedbackErr: { backgroundColor: 'rgba(239,68,68,0.2)', borderWidth: 1, borderColor: '#EF4444' },
+  feedbackText: { color: '#F8FAFC', fontSize: 13, fontWeight: '700', textAlign: 'right' },
+  answerRevealBox: {
+    backgroundColor: '#0B132B',
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 10,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: '#FBBF2466',
   },
-  nextBtnText: {
-    color: '#38BDF8',
-    fontSize: 14,
-    fontWeight: '800',
+  answerRevealValue: { color: '#FDE68A', fontSize: 14.5, fontWeight: '800', textAlign: 'right' },
+  bottomActionsRow: { flexDirection: 'row', gap: 6 },
+  actionChip: {
+    flex: 1,
+    backgroundColor: '#1E293B',
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
   },
+  revealAdChip: { backgroundColor: '#15803D' },
+  nextChip: { backgroundColor: '#2563EB' },
+  actionChipText: { color: '#F8FAFC', fontSize: 11.5, fontWeight: '800' },
+  revealAdText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' },
+  nextChipText: { color: '#FFFFFF', fontSize: 11.5, fontWeight: '800' },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    justifyContent: 'center',
+    padding: 24,
+  },
+  modalCard: { backgroundColor: '#162447', borderRadius: 18, padding: 20, gap: 12 },
+  modalTitle: { color: '#F8FAFC', fontSize: 16, fontWeight: '800', textAlign: 'center' },
+  modalSub: { color: '#CBD5E1', fontSize: 13.5, textAlign: 'center' },
+  modalActions: { flexDirection: 'row', gap: 10 },
+  modalRetryBtn: {
+    flex: 1,
+    backgroundColor: '#2563EB',
+    paddingVertical: 9,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  modalCloseBtn: {
+    flex: 1,
+    backgroundColor: '#334155',
+    paddingVertical: 9,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  modalCloseText: { color: '#F8FAFC', fontWeight: '700' },
 });
