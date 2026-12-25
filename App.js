@@ -12,15 +12,8 @@ import {
   StatusBar,
   Modal,
   Vibration,
-  Image,
-  ImageBackground,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
-let AudioModule = null;
-try {
-  AudioModule = require('expo-av').Audio;
-} catch (_) {}
 
 try {
   I18nManager.allowRTL(true);
@@ -28,25 +21,12 @@ try {
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const STORAGE_KEY = '@abqari_progress_v4';
-const MUSIC_MUTED_KEY = '@abqari_music_muted_v1';
 const QUESTIONS_PER_STAGE = 25;
 const INITIAL_TIMER_SECONDS = 60;
 const BONUS_TIMER_SECONDS = 30;
 const PENALTY_POINTS = 5;
 
-const ASSETS_IMAGES = {
-  home: require('./assets/home.jpg'),
-  map: require('./assets/map.jpg'),
-  game: require('./assets/game.jpg'),
-};
-
-const AUDIO_SOURCES = {
-  click: require('./assets/click.wav'),
-  win: require('./assets/winner-clapin.wav'),
-  wrong: require('./assets/wrong.wav'),
-  bgm: require('./assets/khalfiya.mp3'),
-};
-
+// 150 سؤالاً من abqari_filtered_questions-v3.docx موزعة على 6 مراحل (25 سؤالاً لكل مرحلة)
 const RAW_150_QUESTIONS = [
   // المرحلة 1: مبتدئ (1 - 25)
   { q: 'ما عاصمة المملكة المغربية؟', a: 'الرباط', note: 'ثقافة عامة' },
@@ -227,7 +207,11 @@ const ARABIC_EXTRA_CHARS = [
 ];
 
 function normalizeChar(ch = '') {
-  return ch.replace(/[أإآا]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim();
+  return ch
+    .replace(/[أإآا]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .trim();
 }
 
 function normalizeAnswer(str = '') {
@@ -247,6 +231,7 @@ function formatTimer(sec) {
 }
 
 function buildKeyboardChars(answer, seed) {
+  // الحفاظ على تكرار حروف الجواب الحقيقي بالكامل أولاً
   const answerChars = answer.replace(/\s+/g, '').split('');
   const chars = [...answerChars];
   const presentNorms = new Set(answerChars.map(normalizeChar));
@@ -277,7 +262,6 @@ export default function App() {
   const [screen, setScreen] = useState('map');
   const [activeStage, setActiveStage] = useState(1);
   const [currentIndexInStage, setCurrentIndexInStage] = useState(0);
-  const [isMuted, setIsMuted] = useState(false);
 
   const [slots, setSlots] = useState([]);
   const [activeSlotIndex, setActiveSlotIndex] = useState(0);
@@ -291,87 +275,9 @@ export default function App() {
 
   const cloudAnim = useRef(new Animated.Value(0)).current;
   const alarmAnim = useRef(new Animated.Value(0)).current;
-  const soundCacheRef = useRef({ click: null, win: null, wrong: null, bgm: null });
-  const audioReadyRef = useRef(false);
-  const mutedRef = useRef(false);
-
-  const ensureAudio = async () => {
-    if (!AudioModule || audioReadyRef.current) return;
-    try {
-      await AudioModule.setAudioModeAsync({
-        allowsRecordingIOS: false,
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: false,
-        shouldDuckAndroid: true,
-        playThroughEarpieceAndroid: false,
-      });
-    } catch (_) {}
-
-    for (const key of Object.keys(AUDIO_SOURCES)) {
-      try {
-        const { sound } = await AudioModule.Sound.createAsync(AUDIO_SOURCES[key], {
-          shouldPlay: false,
-          isLooping: key === 'bgm',
-          volume: key === 'bgm' ? 0.35 : 1.0,
-        });
-        soundCacheRef.current[key] = sound;
-      } catch (_) {
-        soundCacheRef.current[key] = null;
-      }
-    }
-    audioReadyRef.current = true;
-  };
-
-  const applyBgm = async (muteValue) => {
-    const bgm = soundCacheRef.current.bgm;
-    if (!bgm) return;
-    try {
-      const st = await bgm.getStatusAsync();
-      if (!st.isLoaded) return;
-      if (muteValue) {
-        await bgm.setIsMutedAsync(true);
-        if (st.isPlaying) await bgm.pauseAsync();
-      } else {
-        await bgm.setIsMutedAsync(false);
-        if (!st.isPlaying) await bgm.playAsync();
-      }
-    } catch (_) {}
-  };
-
-  const playSfx = async (key) => {
-    if (key === 'bgm' || mutedRef.current) return;
-    await ensureAudio();
-    const snd = soundCacheRef.current[key];
-    if (!snd) return;
-    try {
-      await snd.replayAsync();
-    } catch (_) {}
-  };
-
-  const handleToggleSound = async () => {
-    const nextMuted = !mutedRef.current;
-    mutedRef.current = nextMuted;
-    setIsMuted(nextMuted);
-    try {
-      await AsyncStorage.setItem(MUSIC_MUTED_KEY, nextMuted ? 'true' : 'false');
-    } catch (_) {}
-    await ensureAudio();
-    await applyBgm(nextMuted);
-  };
 
   useEffect(() => {
     (async () => {
-      let initialMuted = false;
-      try {
-        const savedMute = await AsyncStorage.getItem(MUSIC_MUTED_KEY);
-        initialMuted = savedMute === 'true';
-      } catch (_) {}
-      mutedRef.current = initialMuted;
-      setIsMuted(initialMuted);
-
-      await ensureAudio();
-      await applyBgm(initialMuted);
-
       try {
         const saved = await AsyncStorage.getItem(STORAGE_KEY);
         if (saved) {
@@ -380,16 +286,8 @@ export default function App() {
           setPoints(typeof parsed.points === 'number' ? parsed.points : 100);
           setChestsOpened(typeof parsed.chestsOpened === 'number' ? parsed.chestsOpened : 0);
         }
-      } catch (_) {}
+      } catch (e) {}
     })();
-
-    return () => {
-      Object.values(soundCacheRef.current).forEach((snd) => {
-        if (snd && typeof snd.unloadAsync === 'function') {
-          snd.unloadAsync().catch(() => {});
-        }
-      });
-    };
   }, []);
 
   useEffect(() => {
@@ -405,9 +303,13 @@ export default function App() {
     try {
       await AsyncStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ solvedIds: nextSolved, points: nextPoints, chestsOpened: nextChests })
+        JSON.stringify({
+          solvedIds: nextSolved,
+          points: nextPoints,
+          chestsOpened: nextChests,
+        })
       );
-    } catch (_) {}
+    } catch (e) {}
   };
 
   const stagesWithQuestions = useMemo(() => {
@@ -436,8 +338,14 @@ export default function App() {
 
   const currentStageObj = stagesWithQuestions[activeStage - 1] || stagesWithQuestions[0];
   const currentQuestion = currentStageObj.items[currentIndexInStage] || currentStageObj.items[0];
-  const answerChars = useMemo(() => currentQuestion.a.replace(/\s+/g, '').split(''), [currentQuestion]);
-  const keyboardChars = useMemo(() => buildKeyboardChars(currentQuestion.a, currentQuestion.id), [currentQuestion]);
+  const answerChars = useMemo(
+    () => currentQuestion.a.replace(/\s+/g, '').split(''),
+    [currentQuestion]
+  );
+  const keyboardChars = useMemo(
+    () => buildKeyboardChars(currentQuestion.a, currentQuestion.id),
+    [currentQuestion]
+  );
 
   const initQuestionState = (question) => {
     const len = question.a.replace(/\s+/g, '').length;
@@ -450,9 +358,7 @@ export default function App() {
   };
 
   const openStage = (stageId) => {
-    playSfx('click');
     if (!isStageUnlocked(stageId)) {
-      playSfx('wrong');
       setFeedback({ ok: false, message: 'هذه المرحلة محمية بالغمام؛ أكمل المرحلة السابقة لفتحها.' });
       return;
     }
@@ -480,10 +386,11 @@ export default function App() {
     if (adModal.countdown <= 0) {
       if (adModal.type === 'timer') {
         setSecondsLeft((prev) => prev + BONUS_TIMER_SECONDS);
-        playSfx('win');
         setFeedback({ ok: true, message: 'ربحت +30 ثانية إضافية للتفكير!' });
       } else if (adModal.type === 'reveal') {
-        const unrevealed = answerChars.map((_, idx) => idx).filter((idx) => !revealedIndices.includes(idx));
+        const unrevealed = answerChars
+          .map((_, idx) => idx)
+          .filter((idx) => !revealedIndices.includes(idx));
         if (unrevealed.length > 0) {
           const chosenIdx = unrevealed[0];
           const nextSlots = [...slots];
@@ -492,7 +399,6 @@ export default function App() {
           setRevealedIndices((prev) => [...prev, chosenIdx]);
           const nextEmpty = nextSlots.findIndex((ch) => !ch);
           setActiveSlotIndex(nextEmpty >= 0 ? nextEmpty : 0);
-          playSfx('click');
           setFeedback({ ok: true, message: `تم كشف الحرف «${answerChars[chosenIdx]}» وتثبيته.` });
           if (nextSlots.every(Boolean)) {
             evaluateCompletedWord(nextSlots);
@@ -509,7 +415,6 @@ export default function App() {
   }, [adModal, answerChars, revealedIndices, slots]);
 
   const triggerAlarm = () => {
-    playSfx('wrong');
     Vibration.vibrate(220);
     alarmAnim.setValue(0);
     Animated.sequence([
@@ -525,7 +430,6 @@ export default function App() {
     const target = normalizeAnswer(currentQuestion.a);
 
     if (guess === target) {
-      playSfx('win');
       const alreadySolved = solvedIds.includes(currentQuestion.id);
       const nextSolved = alreadySolved ? solvedIds : [...solvedIds, currentQuestion.id];
       const nextPoints = alreadySolved ? points : points + 10;
@@ -539,20 +443,24 @@ export default function App() {
 
       setFeedback({
         ok: true,
-        message: earnedChest ? 'جواب صحيح! +10 نقط وفتحت صندوقاً جديداً.' : 'أحسنت! جواب صحيح (+10 نقط).',
+        message: earnedChest
+          ? 'جواب صحيح! +10 نقط وفتحت صندوقاً جديداً.'
+          : 'أحسنت! جواب صحيح (+10 نقط).',
       });
     } else {
       triggerAlarm();
       const nextPoints = Math.max(0, points - PENALTY_POINTS);
       setPoints(nextPoints);
       saveProgress(solvedIds, nextPoints, chestsOpened);
-      setFeedback({ ok: false, message: `تنبيه: الكلمة خاطئة! تم خصم ${PENALTY_POINTS} نقط.` });
+      setFeedback({
+        ok: false,
+        message: `تنبيه: الكلمة خاطئة! تم خصم ${PENALTY_POINTS} نقط.`,
+      });
     }
   };
 
   const handlePickChar = (ch) => {
     if (slots.length === 0) return;
-    playSfx('click');
     const isCurrentProtected = revealedIndices.includes(activeSlotIndex);
     const targetIdx =
       !isCurrentProtected && slots[activeSlotIndex] === ''
@@ -580,11 +488,12 @@ export default function App() {
 
   const handleClearSlot = () => {
     if (slots.length === 0) return;
-    playSfx('click');
     const idxToClear =
       slots[activeSlotIndex] !== '' && !revealedIndices.includes(activeSlotIndex)
         ? activeSlotIndex
-        : [...Array(slots.length).keys()].reverse().find((i) => slots[i] !== '' && !revealedIndices.includes(i));
+        : [...Array(slots.length).keys()]
+            .reverse()
+            .find((i) => slots[i] !== '' && !revealedIndices.includes(i));
     if (idxToClear === undefined) return;
     const nextSlots = [...slots];
     nextSlots[idxToClear] = '';
@@ -594,7 +503,6 @@ export default function App() {
   };
 
   const handleNext = () => {
-    playSfx('click');
     const nextIdx = currentIndexInStage + 1;
     if (nextIdx < currentStageObj.items.length) {
       setCurrentIndexInStage(nextIdx);
@@ -606,8 +514,15 @@ export default function App() {
     }
   };
 
-  const cloudTranslate = cloudAnim.interpolate({ inputRange: [0, 1], outputRange: [-2, 2] });
-  const alarmTranslate = alarmAnim.interpolate({ inputRange: [-1, 0, 1], outputRange: [-7, 0, 7] });
+  const cloudTranslate = cloudAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-2, 2],
+  });
+
+  const alarmTranslate = alarmAnim.interpolate({
+    inputRange: [-1, 0, 1],
+    outputRange: [-7, 0, 7],
+  });
 
   const totalSolved = solvedIds.length;
   const progressPercent = Math.min(100, Math.round((totalSolved / RAW_150_QUESTIONS.length) * 100));
@@ -630,10 +545,6 @@ export default function App() {
           </Text>
         </View>
 
-        <TouchableOpacity style={styles.soundBtn} onPress={handleToggleSound}>
-          <Text style={styles.soundBtnText}>{isMuted ? '🔇' : '🔊'}</Text>
-        </TouchableOpacity>
-
         <View style={styles.metricBadge}>
           <Text style={styles.metricValue}>{chestsOpened}</Text>
           <Text style={styles.chestIcon}>▣</Text>
@@ -641,199 +552,193 @@ export default function App() {
       </View>
 
       {screen === 'map' ? (
-        <ImageBackground source={ASSETS_IMAGES.map} style={styles.mapBg} imageStyle={styles.mapBgImage}>
-          <ScrollView contentContainerStyle={styles.mapContainer} showsVerticalScrollIndicator={false}>
-            <View style={styles.headerCard}>
-              <Image source={ASSETS_IMAGES.home} style={styles.heroThumb} />
-              <View style={styles.headerTextWrap}>
-                <Text style={styles.appTitle}>رحلة العباقرة — المملكة المغربية</Text>
-                <Text style={styles.appSubtitle}>6 مراحل • 150 تحدياً</Text>
-              </View>
+        <ScrollView contentContainerStyle={styles.mapContainer} showsVerticalScrollIndicator={false}>
+          <View style={styles.headerCard}>
+            <Text style={styles.appTitle}>رحلة العباقرة — المملكة المغربية</Text>
+            <Text style={styles.appSubtitle}>6 مراحل • 150 تحدياً</Text>
+          </View>
+
+          <View style={styles.vipRow}>
+            {['VIP 1', 'VIP 2', 'VIP 3'].map((vip) => (
+              <TouchableOpacity
+                key={vip}
+                style={styles.vipChip}
+                onPress={() => setVipModalText(`${vip} قيد التجهيز وسيُفتح في التحديث القادم.`)}
+              >
+                <Text style={styles.vipChipText}>🔒 {vip}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <View style={styles.trailWrapper}>
+            {orderedStages.map((stage, revIdx) => {
+              const unlocked = isStageUnlocked(stage.id);
+              const isLeft = revIdx % 2 === 0;
+
+              return (
+                <View key={stage.id} style={styles.nodeRow}>
+                  {revIdx > 0 && <View style={styles.connectorLine} />}
+
+                  <View style={[styles.nodeBlock, isLeft ? styles.alignStart : styles.alignEnd]}>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => openStage(stage.id)}
+                      style={styles.nodeTouchArea}
+                    >
+                      <View
+                        style={[
+                          styles.nodeCircle,
+                          { borderColor: stage.color, backgroundColor: unlocked ? '#162447' : '#10182C' },
+                        ]}
+                      >
+                        <Text style={[styles.nodeNumber, { color: stage.color }]}>{stage.badge}</Text>
+                        <Text style={styles.nodeCount}>
+                          {stage.solvedCount}/{stage.items.length}
+                        </Text>
+
+                        {!unlocked && (
+                          <Animated.View
+                            pointerEvents="none"
+                            style={[styles.cloudOverlay, { transform: [{ translateX: cloudTranslate }] }]}
+                          >
+                            <View style={styles.cloudPuff} />
+                            <Text style={styles.lockGlyph}>🔒</Text>
+                          </Animated.View>
+                        )}
+                      </View>
+                    </TouchableOpacity>
+
+                    <View style={styles.stageLabelBox}>
+                      <Text style={[styles.stageTitle, { color: unlocked ? '#F8FAFC' : '#CBD5E1' }]}>
+                        {stage.title}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        </ScrollView>
+      ) : (
+        <ScrollView contentContainerStyle={styles.playContainer} showsVerticalScrollIndicator={false}>
+          <View style={styles.playHeader}>
+            <TouchableOpacity onPress={() => setScreen('map')} style={styles.backBtn}>
+              <Text style={styles.backBtnText}>← الخريطة</Text>
+            </TouchableOpacity>
+
+            <View style={styles.timerPill}>
+              <Text style={styles.timerText}>⏱ {formatTimer(secondsLeft)}</Text>
             </View>
 
-            <View style={styles.vipRow}>
-              {['VIP 1', 'VIP 2', 'VIP 3'].map((vip) => (
+            <View style={[styles.stageTag, { borderColor: currentStageObj.color }]}>
+              <Text style={[styles.stageTagText, { color: currentStageObj.color }]}>
+                {currentIndexInStage + 1}/{currentStageObj.items.length}
+              </Text>
+            </View>
+          </View>
+
+          <Animated.View
+            style={[
+              styles.questionCard,
+              feedback && !feedback.ok && styles.alarmBorder,
+              { transform: [{ translateX: alarmTranslate }] },
+            ]}
+          >
+            <Text style={styles.noteText}>
+              {currentStageObj.title} • {currentQuestion.note}
+            </Text>
+            <Text style={styles.questionText}>{currentQuestion.q}</Text>
+
+            <View style={styles.slotsRow}>
+              {slots.map((ch, idx) => {
+                const isActive = idx === activeSlotIndex;
+                const isRevealed = revealedIndices.includes(idx);
+                return (
+                  <TouchableOpacity
+                    key={idx}
+                    onPress={() => setActiveSlotIndex(idx)}
+                    style={[
+                      styles.slotBox,
+                      isActive && styles.slotBoxActive,
+                      isRevealed && styles.slotBoxRevealed,
+                    ]}
+                  >
+                    <Text style={styles.slotText}>{ch}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <View style={styles.keyboardGrid}>
+              {keyboardChars.map((ch, idx) => (
                 <TouchableOpacity
-                  key={vip}
-                  style={styles.vipChip}
-                  onPress={() => {
-                    playSfx('click');
-                    setVipModalText(`${vip} قيد التجهيز وسيُفتح في التحديث القادم.`);
-                  }}
+                  key={`${ch}-${idx}`}
+                  style={styles.keyBtn}
+                  onPress={() => handlePickChar(ch)}
                 >
-                  <Text style={styles.vipChipText}>🔒 {vip}</Text>
+                  <Text style={styles.keyText}>{ch}</Text>
                 </TouchableOpacity>
               ))}
             </View>
 
-            <View style={styles.trailWrapper}>
-              {orderedStages.map((stage, revIdx) => {
-                const unlocked = isStageUnlocked(stage.id);
-                const isLeft = revIdx % 2 === 0;
+            {feedback && (
+              <View style={[styles.feedbackBox, feedback.ok ? styles.feedbackOk : styles.feedbackErr]}>
+                <Text style={styles.feedbackText}>{feedback.message}</Text>
+              </View>
+            )}
 
-                return (
-                  <View key={stage.id} style={styles.nodeRow}>
-                    {revIdx > 0 && <View style={styles.connectorLine} />}
+            {showAnswer && (
+              <View style={styles.answerRevealBox}>
+                <Text style={styles.answerRevealValue}>{currentQuestion.a}</Text>
+              </View>
+            )}
 
-                    <View style={[styles.nodeBlock, isLeft ? styles.alignStart : styles.alignEnd]}>
-                      <TouchableOpacity activeOpacity={0.85} onPress={() => openStage(stage.id)} style={styles.nodeTouchArea}>
-                        <View
-                          style={[
-                            styles.nodeCircle,
-                            { borderColor: stage.color, backgroundColor: unlocked ? '#162447' : '#10182C' },
-                          ]}
-                        >
-                          <Text style={[styles.nodeNumber, { color: stage.color }]}>{stage.badge}</Text>
-                          <Text style={styles.nodeCount}>
-                            {stage.solvedCount}/{stage.items.length}
-                          </Text>
-
-                          {!unlocked && (
-                            <Animated.View
-                              pointerEvents="none"
-                              style={[styles.cloudOverlay, { transform: [{ translateX: cloudTranslate }] }]}
-                            >
-                              <View style={styles.cloudPuff} />
-                              <Text style={styles.lockGlyph}>🔒</Text>
-                            </Animated.View>
-                          )}
-                        </View>
-                      </TouchableOpacity>
-
-                      <View style={styles.stageLabelBox}>
-                        <Text style={[styles.stageTitle, { color: unlocked ? '#F8FAFC' : '#CBD5E1' }]}>{stage.title}</Text>
-                      </View>
-                    </View>
-                  </View>
-                );
-              })}
-            </View>
-          </ScrollView>
-        </ImageBackground>
-      ) : (
-        <ImageBackground source={ASSETS_IMAGES.game} style={styles.mapBg} imageStyle={styles.gameBgImage}>
-          <ScrollView contentContainerStyle={styles.playContainer} showsVerticalScrollIndicator={false}>
-            <View style={styles.playHeader}>
-              <TouchableOpacity
-                onPress={() => {
-                  playSfx('click');
-                  setScreen('map');
-                }}
-                style={styles.backBtn}
-              >
-                <Text style={styles.backBtnText}>← الخريطة</Text>
+            <View style={styles.bottomActionsRow}>
+              <TouchableOpacity style={styles.actionChip} onPress={handleClearSlot}>
+                <Text style={styles.actionChipText}>مسح</Text>
               </TouchableOpacity>
 
-              <View style={styles.timerPill}>
-                <Text style={styles.timerText}>⏱ {formatTimer(secondsLeft)}</Text>
-              </View>
+              <TouchableOpacity
+                style={styles.actionChip}
+                onPress={() => setShowAnswer((prev) => !prev)}
+              >
+                <Text style={styles.actionChipText}>{showAnswer ? 'إخفاء' : 'تلميح'}</Text>
+              </TouchableOpacity>
 
-              <View style={[styles.stageTag, { borderColor: currentStageObj.color }]}>
-                <Text style={[styles.stageTagText, { color: currentStageObj.color }]}>
-                  {currentIndexInStage + 1}/{currentStageObj.items.length}
-                </Text>
-              </View>
+              <TouchableOpacity
+                style={[styles.actionChip, styles.revealAdChip]}
+                onPress={() => setAdModal({ type: 'reveal', countdown: 3, failed: false })}
+              >
+                <Text style={styles.revealAdText}>كشف الحرف</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity style={[styles.actionChip, styles.nextChip]} onPress={handleNext}>
+                <Text style={styles.nextChipText}>التالي →</Text>
+              </TouchableOpacity>
             </View>
-
-            <Animated.View
-              style={[
-                styles.questionCard,
-                feedback && !feedback.ok && styles.alarmBorder,
-                { transform: [{ translateX: alarmTranslate }] },
-              ]}
-            >
-              <Text style={styles.noteText}>
-                {currentStageObj.title} • {currentQuestion.note}
-              </Text>
-              <Text style={styles.questionText}>{currentQuestion.q}</Text>
-
-              <View style={styles.slotsRow}>
-                {slots.map((ch, idx) => {
-                  const isActive = idx === activeSlotIndex;
-                  const isRevealed = revealedIndices.includes(idx);
-                  return (
-                    <TouchableOpacity
-                      key={idx}
-                      onPress={() => setActiveSlotIndex(idx)}
-                      style={[
-                        styles.slotBox,
-                        isActive && styles.slotBoxActive,
-                        isRevealed && styles.slotBoxRevealed,
-                      ]}
-                    >
-                      <Text style={styles.slotText}>{ch}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <View style={styles.keyboardGrid}>
-                {keyboardChars.map((ch, idx) => (
-                  <TouchableOpacity key={`${ch}-${idx}`} style={styles.keyBtn} onPress={() => handlePickChar(ch)}>
-                    <Text style={styles.keyText}>{ch}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-
-              {feedback && (
-                <View style={[styles.feedbackBox, feedback.ok ? styles.feedbackOk : styles.feedbackErr]}>
-                  <Text style={styles.feedbackText}>{feedback.message}</Text>
-                </View>
-              )}
-
-              {showAnswer && (
-                <View style={styles.answerRevealBox}>
-                  <Text style={styles.answerRevealValue}>{currentQuestion.a}</Text>
-                </View>
-              )}
-
-              <View style={styles.bottomActionsRow}>
-                <TouchableOpacity style={styles.actionChip} onPress={handleClearSlot}>
-                  <Text style={styles.actionChipText}>مسح</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.actionChip}
-                  onPress={() => {
-                    playSfx('click');
-                    setShowAnswer((prev) => !prev);
-                  }}
-                >
-                  <Text style={styles.actionChipText}>{showAnswer ? 'إخفاء' : 'تلميح'}</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.actionChip, styles.revealAdChip]}
-                  onPress={() => {
-                    playSfx('click');
-                    setAdModal({ type: 'reveal', countdown: 3, failed: false });
-                  }}
-                >
-                  <Text style={styles.revealAdText}>كشف الحرف</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity style={[styles.actionChip, styles.nextChip]} onPress={handleNext}>
-                  <Text style={styles.nextChipText}>التالي →</Text>
-                </TouchableOpacity>
-              </View>
-            </Animated.View>
-          </ScrollView>
-        </ImageBackground>
+          </Animated.View>
+        </ScrollView>
       )}
 
       <Modal visible={!!adModal} transparent animationType="fade">
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>
-              {adModal?.type === 'timer' ? 'انتهى الوقت! شاهد الفيديو لربح +30 ثانية' : 'إعلان فيديو مكافئ لكشف حرف'}
+              {adModal?.type === 'timer'
+                ? 'انتهى الوقت! شاهد الفيديو لربح +30 ثانية'
+                : 'إعلان فيديو مكافئ لكشف حرف'}
             </Text>
             <Text style={styles.modalSub}>
-              {adModal?.failed ? 'تعذر تحميل الإعلان حالياً، جرّب إعادة المحاولة.' : `جاري عرض الفيديو... ${adModal?.countdown ?? 0} ث`}
+              {adModal?.failed
+                ? 'تعذر تحميل الإعلان حالياً، جرّب إعادة المحاولة.'
+                : `جاري عرض الفيديو... ${adModal?.countdown ?? 0} ث`}
             </Text>
             <View style={styles.modalActions}>
               <TouchableOpacity
                 style={styles.modalRetryBtn}
-                onPress={() => setAdModal((prev) => (prev ? { ...prev, countdown: 3, failed: false } : null))}
+                onPress={() =>
+                  setAdModal((prev) => (prev ? { ...prev, countdown: 3, failed: false } : null))
+                }
               >
                 <Text style={styles.modalCloseText}>إعادة المحاولة</Text>
               </TouchableOpacity>
@@ -862,68 +767,166 @@ export default function App() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#0B132B' },
-  mapBg: { flex: 1, backgroundColor: '#0B132B' },
-  mapBgImage: { opacity: 0.25, resizeMode: 'cover' },
-  gameBgImage: { opacity: 0.16, resizeMode: 'cover' },
-  topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 8, backgroundColor: '#111C3A', gap: 6 },
-  metricBadge: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1C2541', paddingHorizontal: 8, paddingVertical: 5, borderRadius: 12, gap: 4 },
-  soundBtn: { backgroundColor: '#1C2541', paddingHorizontal: 8, paddingVertical: 5, borderRadius: 12 },
-  soundBtnText: { fontSize: 13 },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    backgroundColor: '#111C3A',
+    gap: 8,
+  },
+  metricBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#1C2541',
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 12,
+    gap: 4,
+  },
   starIcon: { color: '#FBBF24', fontSize: 13, fontWeight: '800' },
   chestIcon: { color: '#F59E0B', fontSize: 13, fontWeight: '800' },
   metricValue: { color: '#F8FAFC', fontSize: 12.5, fontWeight: '700' },
-  greenBarTrack: { flex: 1, height: 22, borderRadius: 11, backgroundColor: '#1E293B', overflow: 'hidden', justifyContent: 'center', borderWidth: 1, borderColor: '#22C55E55' },
+  greenBarTrack: {
+    flex: 1,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#1E293B',
+    overflow: 'hidden',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#22C55E55',
+  },
   greenBarFill: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: '#22C55E' },
   greenBarLabel: { color: '#FFFFFF', fontSize: 11, fontWeight: '800', textAlign: 'center' },
   mapContainer: { padding: 12, paddingBottom: 28 },
-  headerCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(22,36,71,0.92)', borderRadius: 16, padding: 10, marginBottom: 8, gap: 10 },
-  heroThumb: { width: 48, height: 48, borderRadius: 12, borderWidth: 1.5, borderColor: '#38BDF8' },
-  headerTextWrap: { flex: 1 },
-  appTitle: { color: '#F8FAFC', fontSize: 16, fontWeight: '800', textAlign: 'right' },
-  appSubtitle: { color: '#94A3B8', fontSize: 11.5, textAlign: 'right', marginTop: 2 },
+  headerCard: { backgroundColor: '#162447', borderRadius: 16, padding: 11, marginBottom: 8 },
+  appTitle: { color: '#F8FAFC', fontSize: 17, fontWeight: '800', textAlign: 'center' },
+  appSubtitle: { color: '#94A3B8', fontSize: 12, textAlign: 'center', marginTop: 2 },
   vipRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
-  vipChip: { flex: 1, backgroundColor: 'rgba(28,37,65,0.92)', borderRadius: 10, paddingVertical: 6, alignItems: 'center', borderWidth: 1, borderColor: '#D9770666' },
+  vipChip: {
+    flex: 1,
+    backgroundColor: '#1C2541',
+    borderRadius: 10,
+    paddingVertical: 6,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#D9770666',
+  },
   vipChipText: { color: '#FDE68A', fontSize: 11.5, fontWeight: '700' },
   trailWrapper: { alignItems: 'center' },
   nodeRow: { width: '100%', alignItems: 'center' },
-  connectorLine: { width: 3, height: 14, backgroundColor: 'rgba(148,163,184,0.45)' },
+  connectorLine: { width: 3, height: 14, backgroundColor: 'rgba(148,163,184,0.35)' },
   nodeBlock: { width: '100%', paddingHorizontal: Math.max(12, SCREEN_WIDTH * 0.08) },
   alignStart: { alignItems: 'flex-start' },
   alignEnd: { alignItems: 'flex-end' },
   nodeTouchArea: { alignItems: 'center' },
-  nodeCircle: { width: 76, height: 76, borderRadius: 38, borderWidth: 3, alignItems: 'center', justifyContent: 'center' },
+  nodeCircle: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    borderWidth: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   nodeNumber: { fontSize: 18, fontWeight: '900' },
   nodeCount: { color: '#CBD5E1', fontSize: 10.5, fontWeight: '700' },
-  cloudOverlay: { position: 'absolute', top: -10, width: 66, height: 28, borderRadius: 14, backgroundColor: 'rgba(241,245,249,0.92)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', zIndex: 5 },
+  cloudOverlay: {
+    position: 'absolute',
+    top: -10,
+    width: 66,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(241,245,249,0.92)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 5,
+  },
   cloudPuff: { position: 'absolute', width: 26, height: 26, borderRadius: 13, left: 6 },
   lockGlyph: { fontSize: 12.5 },
-  stageLabelBox: { marginTop: 4, paddingHorizontal: 11, paddingVertical: 2.5, borderRadius: 10, backgroundColor: 'rgba(17,28,58,0.92)' },
+  stageLabelBox: {
+    marginTop: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 2.5,
+    borderRadius: 10,
+    backgroundColor: '#111C3A',
+  },
   stageTitle: { fontSize: 12.5, fontWeight: '800' },
   playContainer: { padding: 14, paddingBottom: 32 },
-  playHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 8 },
+  playHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+    gap: 8,
+  },
   backBtn: { backgroundColor: '#1C2541', paddingHorizontal: 11, paddingVertical: 7, borderRadius: 10 },
   backBtnText: { color: '#E2E8F0', fontSize: 12.5, fontWeight: '700' },
-  timerPill: { backgroundColor: '#0F172A', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, borderWidth: 1, borderColor: '#38BDF866' },
+  timerPill: {
+    backgroundColor: '#0F172A',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#38BDF866',
+  },
   timerText: { color: '#38BDF8', fontSize: 13, fontWeight: '800' },
-  stageTag: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1, backgroundColor: '#0B132B' },
+  stageTag: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1 },
   stageTagText: { fontSize: 12, fontWeight: '800' },
-  questionCard: { backgroundColor: 'rgba(22,36,71,0.94)', borderRadius: 18, padding: 14, borderWidth: 1, borderColor: 'rgba(255,255,255,0.08)' },
+  questionCard: {
+    backgroundColor: '#162447',
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
   alarmBorder: { borderColor: '#EF4444', borderWidth: 2 },
   noteText: { color: '#94A3B8', fontSize: 11.5, textAlign: 'right', marginBottom: 6 },
-  questionText: { color: '#F8FAFC', fontSize: 16.5, lineHeight: 27, fontWeight: '700', textAlign: 'right', marginBottom: 14 },
+  questionText: {
+    color: '#F8FAFC',
+    fontSize: 16.5,
+    lineHeight: 27,
+    fontWeight: '700',
+    textAlign: 'right',
+    marginBottom: 14,
+  },
   slotsRow: { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'center', gap: 7, marginBottom: 14 },
-  slotBox: { width: 38, height: 44, borderRadius: 10, backgroundColor: '#0B132B', borderWidth: 1.5, borderColor: '#334155', alignItems: 'center', justifyContent: 'center' },
+  slotBox: {
+    width: 38,
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: '#0B132B',
+    borderWidth: 1.5,
+    borderColor: '#334155',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   slotBoxActive: { borderColor: '#F59E0B', backgroundColor: '#1E293B' },
   slotBoxRevealed: { borderColor: '#22C55E' },
   slotText: { color: '#F8FAFC', fontSize: 18, fontWeight: '800' },
   keyboardGrid: { flexDirection: 'row-reverse', flexWrap: 'wrap', justifyContent: 'center', gap: 7, marginBottom: 12 },
-  keyBtn: { width: 44, height: 40, borderRadius: 9, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center' },
+  keyBtn: {
+    width: 44,
+    height: 40,
+    borderRadius: 9,
+    backgroundColor: '#F8FAFC',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   keyText: { color: '#0F172A', fontSize: 16, fontWeight: '800' },
   feedbackBox: { padding: 10, borderRadius: 10, marginBottom: 10 },
   feedbackOk: { backgroundColor: 'rgba(34,197,94,0.2)', borderWidth: 1, borderColor: '#22C55E' },
   feedbackErr: { backgroundColor: 'rgba(239,68,68,0.2)', borderWidth: 1, borderColor: '#EF4444' },
   feedbackText: { color: '#F8FAFC', fontSize: 13, fontWeight: '700', textAlign: 'right' },
-  answerRevealBox: { backgroundColor: '#0B132B', borderRadius: 10, padding: 10, marginBottom: 10, borderWidth: 1, borderColor: '#FBBF2466' },
+  answerRevealBox: {
+    backgroundColor: '#0B132B',
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: '#FBBF2466',
+  },
   answerRevealValue: { color: '#FDE68A', fontSize: 14.5, fontWeight: '800', textAlign: 'right' },
   bottomActionsRow: { flexDirection: 'row', gap: 6 },
   actionChip: { flex: 1, backgroundColor: '#1E293B', paddingVertical: 10, borderRadius: 10, alignItems: 'center' },
